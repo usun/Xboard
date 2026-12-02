@@ -1,0 +1,10 @@
+{
+    "name": "插件菜单跳转",
+    "code": "admin_menu_links",
+    "version": "0.1.0",
+    "description": "为插件 admin_menus 增加 url 和 target 支持，打开独立页面并保留原有 CRUD 菜单",
+    "author": "XBoard",
+    "type": "feature",
+    "require": { "xboard": ">=1.0.0" },
+    "config": {}
+}
