@@ -1,2 +1,5 @@
 /.idea/
 /storage/logs/
+#环境文件：不提交git
+/.env
+/.mysql.env
