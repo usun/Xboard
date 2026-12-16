@@ -15,6 +15,11 @@ class ExtUserBinding extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'last_synced_at' => 'datetime',
+        'last_event_at' => 'datetime',
+    ];
+
     public $timestamps = true;
 
     public function provider(): BelongsTo

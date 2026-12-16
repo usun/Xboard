@@ -33,6 +33,10 @@ class SyncUserStatus implements ShouldQueue
 
     public function handle(StateReconciler $reconciler): void
     {
+        if (!\Plugin\ProviderBridge\Services\PluginState::canRunBusinessJob()) {
+            return;
+        }
+
         $reconciler->reconcileUser($this->xboardUserId, $this->requireTraffic);
     }
 

@@ -33,6 +33,11 @@ class ProcessVoxWebhook implements ShouldQueue
 
     public function handle(WebhookHandler $handler): void
     {
+        // 插件停用后不执行业务动作，事件保持待处理，重新启用后由积压扫描补派。
+        if (!\Plugin\ProviderBridge\Services\PluginState::isEnabled()) {
+            return;
+        }
+
         $handler->process($this->eventId);
     }
 

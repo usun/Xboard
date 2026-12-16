@@ -5,9 +5,11 @@ namespace Plugin\ProviderBridge\Services;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 use Plugin\ProviderBridge\Models\ExtProvider;
 use Plugin\ProviderBridge\Models\ExtTrafficRecord;
 use Plugin\ProviderBridge\Models\ExtTrafficSnapshot;
+use Plugin\ProviderBridge\Models\ExtTrafficSyncState;
 use Plugin\ProviderBridge\Models\ExtUserBinding;
 use Plugin\ProviderBridge\Providers\Vox\DTO\TrafficDTO;
 use Throwable;
@@ -50,7 +52,8 @@ class TrafficManager
      */
     public function syncUser(User $user): array
     {
-        if (!$this->entitlement->resolve($user)) {
+        // 额度耗尽时仍必须进入同步流程：需要暂停上游并压低限额。
+        if (!$this->entitlement->resolveBase($user)) {
             return $this->result($user, 'skipped_no_entitlement');
         }
 
@@ -72,76 +75,88 @@ class TrafficManager
 
         [$startTs, $endTs] = $this->cycle($user);
 
-        $traffic = TrafficDTO::fromArray(
-            $client->getTraffic($binding->external_id, $this->daysWindow($startTs)),
-            $binding->external_id
-        );
+        try {
+            $traffic = TrafficDTO::fromArray(
+                $client->getTraffic($binding->external_id, $this->daysWindow($startTs)),
+                $binding->external_id
+            );
 
-        $this->storeDailyRecords((int) $provider->id, (int) $user->id, $binding->external_id, $traffic->daily);
+            $startDate = CarbonImmutable::createFromTimestampUTC($startTs)->toDateString();
+            $endDate = $endTs !== null
+                ? CarbonImmutable::createFromTimestampUTC($endTs)->toDateString()
+                : null;
+            $cycleUsage = $this->cycleUsage(
+                (int) $provider->id,
+                (int) $user->id,
+                $startDate,
+                $endDate,
+                $traffic,
+            );
+            $voxCycleUsed = $cycleUsage['bytes'];
+            $fallback = $cycleUsage['fallback_to_month'];
 
-        $startDate = CarbonImmutable::createFromTimestampUTC($startTs)->toDateString();
-        $endDate = $endTs !== null
-            ? CarbonImmutable::createFromTimestampUTC($endTs)->toDateString()
-            : null;
-
-        $voxCycleUsed = $traffic->sumBetween($startDate, $endDate);
-        $fallback = false;
-
-        if ($voxCycleUsed === null) {
-            // 账期早于上游 90 天明细窗口：降级为 UTC 月用量，并在快照中标记
-            $voxCycleUsed = (int) $traffic->month['total_bytes'];
-            $fallback = true;
+            // 明细和采样状态一起落库；后续限额 PATCH 失败不抹掉已成功取得的用量。
+            DB::transaction(function () use ($provider, $user, $binding, $traffic, $voxCycleUsed, $fallback, $startTs, $endTs) {
+                $this->storeDailyRecords((int) $provider->id, (int) $user->id, $binding->external_id, $traffic->daily);
+                ExtTrafficSyncState::query()->updateOrCreate(
+                    ['provider_id' => $provider->id, 'xboard_user_id' => $user->id],
+                    [
+                        'status' => 'success', 'attempted_at' => now(), 'succeeded_at' => now(),
+                        'vox_used_bytes' => $voxCycleUsed,
+                        'vox_month_used_bytes' => (int) $traffic->month['total_bytes'],
+                        'cycle_started_at' => $startTs, 'cycle_ends_at' => $endTs,
+                        'cycle_fallback_to_month' => $fallback,
+                    ]
+                );
+            });
+        } catch (Throwable $e) {
+            ExtTrafficSyncState::query()->updateOrCreate(
+                ['provider_id' => $provider->id, 'xboard_user_id' => $user->id],
+                ['status' => 'failed', 'attempted_at' => now()]
+            );
+            throw $e;
         }
 
-        $quota = (int) ($user->transfer_enable ?? 0);
+        $quota = max(0, (int) ($user->transfer_enable ?? 0));
         $selfUsed = (int) ($user->u ?? 0) + (int) ($user->d ?? 0);
         $monthUsed = (int) $traffic->month['total_bytes'];
 
         $action = ExtTrafficSnapshot::ACTION_NOOP;
         $limitGb = null;
-        $remaining = 0;
+        // 与原生 UserService::isAvailable 一致：transfer_enable <= 0 表示不可用，
+        // 不是不限流量。此时必须暂停上游并压低限额，避免继续计费。
+        $remaining = $quota > 0 ? max(0, $quota - $selfUsed - $voxCycleUsed) : 0;
 
-        if ($quota > 0) {
-            $remaining = max(0, $quota - $selfUsed - $voxCycleUsed);
-
-            if ($remaining <= 0) {
-                $action = ExtTrafficSnapshot::ACTION_EXHAUSTED;
-                if ($binding->status === ExtUserBinding::STATUS_ACTIVE) {
-                    (new AccountManager($client, $provider))->suspendEntitlement($binding);
-                    $action = ExtTrafficSnapshot::ACTION_SUSPENDED_EXHAUSTED;
-                }
-                // 用尽时把限额压到当前月用量之上仅 0.01GB，避免上游继续放量
-                $limitGb = $this->targetLimitGb($monthUsed, 0);
-                if ($this->shouldUpdateLimit((int) $provider->id, (int) $user->id, $limitGb)) {
-                    $client->updateUser($binding->external_id, ['traffic_limit_gb' => $limitGb]);
-                }
-            } else {
-                $limitGb = $this->targetLimitGb($monthUsed, $remaining);
-
-                if ($this->shouldUpdateLimit((int) $provider->id, (int) $user->id, $limitGb)) {
-                    $client->updateUser($binding->external_id, ['traffic_limit_gb' => $limitGb]);
-                    $action = ExtTrafficSnapshot::ACTION_LIMIT_UPDATED;
-                }
-
-                // 提高限额后上游会自动恢复被 traffic_limit 暂停的用户，本地状态同步收敛
-                if ($action === ExtTrafficSnapshot::ACTION_LIMIT_UPDATED
-                    && $binding->status !== ExtUserBinding::STATUS_ACTIVE) {
-                    try {
-                        (new AccountManager($client, $provider))->ensureEntitlement($binding);
-                    } catch (Throwable $e) {
-                        Log::warning('ProviderBridge resume after limit raise failed', [
-                            'user_id' => $user->id,
-                            'error' => mb_substr($e->getMessage(), 0, 200),
-                        ]);
-                    }
-                }
+        if ($quota <= 0 || $remaining <= 0) {
+            $action = ExtTrafficSnapshot::ACTION_EXHAUSTED;
+            if ($binding->status === ExtUserBinding::STATUS_ACTIVE) {
+                (new AccountManager($client, $provider))->suspendEntitlement($binding);
+                $action = ExtTrafficSnapshot::ACTION_SUSPENDED_EXHAUSTED;
+            }
+            // 用尽时把限额压到当前月用量之上仅 0.01GB，避免上游继续放量
+            $limitGb = $this->targetLimitGb($monthUsed, 0);
+            if ($this->shouldUpdateLimit((int) $provider->id, (int) $user->id, $limitGb)) {
+                $client->updateUser($binding->external_id, ['traffic_limit_gb' => $limitGb]);
             }
         } else {
-            // Xboard 视为不限流量：清除上游月限额（上游 0 = 不限）
-            $limitGb = 0.0;
+            $limitGb = $this->targetLimitGb($monthUsed, $remaining);
+
             if ($this->shouldUpdateLimit((int) $provider->id, (int) $user->id, $limitGb)) {
-                $client->updateUser($binding->external_id, ['traffic_limit_gb' => 0]);
+                $client->updateUser($binding->external_id, ['traffic_limit_gb' => $limitGb]);
                 $action = ExtTrafficSnapshot::ACTION_LIMIT_UPDATED;
+            }
+
+            // 提高限额后上游会自动恢复被 traffic_limit 暂停的用户，本地状态同步收敛
+            if ($action === ExtTrafficSnapshot::ACTION_LIMIT_UPDATED
+                && $binding->status !== ExtUserBinding::STATUS_ACTIVE) {
+                try {
+                    (new AccountManager($client, $provider))->ensureEntitlement($binding);
+                } catch (Throwable $e) {
+                    Log::warning('ProviderBridge resume after limit raise failed', [
+                        'user_id' => $user->id,
+                        'error' => mb_substr($e->getMessage(), 0, 200),
+                    ]);
+                }
             }
         }
 
@@ -165,7 +180,7 @@ class TrafficManager
             'self_used_bytes' => $selfUsed,
             'vox_used_bytes' => $voxCycleUsed,
             'vox_month_used_bytes' => $monthUsed,
-            'remaining_bytes' => $quota > 0 ? $remaining : null,
+            'remaining_bytes' => $remaining,
             'vox_traffic_limit_gb' => $limitGb,
             'cycle_fallback_to_month' => $fallback,
         ]);
@@ -179,6 +194,58 @@ class TrafficManager
         return ExtTrafficSnapshot::query()
             ->where('sampled_at', '<', now()->subDays(self::SNAPSHOT_RETENTION_DAYS))
             ->delete();
+    }
+
+    /**
+     * 计算当前账期 Vox 用量。
+     *
+     * 上游日明细覆盖账期起点时直接汇总；不覆盖时先用本地 ext_traffic_records
+     * 补齐缺口（同一日期以上游本次采样为准）。只有本地与上游都无法覆盖账期
+     * 起点时，才降级到 UTC 月用量并保留标记，避免跨月漏计或重复计。
+     *
+     * @return array{bytes:int, fallback_to_month:bool}
+     */
+    private function cycleUsage(
+        int $providerId,
+        int $userId,
+        string $startDate,
+        ?string $endDate,
+        TrafficDTO $traffic,
+    ): array {
+        $upstream = $traffic->sumBetween($startDate, $endDate);
+        if ($upstream !== null) {
+            return ['bytes' => $upstream, 'fallback_to_month' => false];
+        }
+
+        $endExclusive = $endDate ?? '9999-12-31';
+        $map = [];
+
+        $local = ExtTrafficRecord::query()
+            ->where('provider_id', $providerId)
+            ->where('xboard_user_id', $userId)
+            ->where('traffic_date', '>=', $startDate)
+            ->where('traffic_date', '<', $endExclusive)
+            ->get(['traffic_date', 'total_bytes']);
+
+        foreach ($local as $row) {
+            $date = substr((string) $row->getRawOriginal('traffic_date'), 0, 10);
+            $map[$date] = (int) $row->total_bytes;
+        }
+
+        foreach ($traffic->daily as $row) {
+            $date = (string) ($row['date'] ?? '');
+            if ($date === '' || $date < $startDate || $date >= $endExclusive) {
+                continue;
+            }
+            $map[$date] = (int) ($row['total_bytes'] ?? 0);
+        }
+
+        if ($map !== [] && min(array_keys($map)) <= $startDate) {
+            return ['bytes' => array_sum($map), 'fallback_to_month' => false];
+        }
+
+        // 首次接入已跨月等无法还原的场景：保留降级标记，读取侧按估算值展示。
+        return ['bytes' => (int) $traffic->month['total_bytes'], 'fallback_to_month' => true];
     }
 
     /**

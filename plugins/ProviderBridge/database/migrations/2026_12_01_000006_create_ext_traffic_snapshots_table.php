@@ -12,6 +12,11 @@ class CreateExtTrafficSnapshotsTable extends Migration
      */
     public function up(): void
     {
+        // 卸载后保留账本表；重新安装时跳过重复建表。
+        if (Schema::hasTable('ext_traffic_snapshots')) {
+            return;
+        }
+
         Schema::create('ext_traffic_snapshots', function (Blueprint $table) {
             $table->id();
             $table->foreignId('provider_id')->constrained('ext_providers')->cascadeOnDelete();
@@ -36,6 +41,6 @@ class CreateExtTrafficSnapshotsTable extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('ext_traffic_snapshots');
+        // 历史用量是额度核算凭据，插件卸载不得删除；保留表与数据。
     }
 }

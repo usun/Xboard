@@ -46,6 +46,13 @@ class CheckBillingCommand extends Command
             $this->line('当前为演示模式（demo），注意并发用户与流量总额限制。');
         }
 
+        $this->line('API 版本：' . ($summary['api_version'] ?? '尚未记录'));
+        $this->line('计费周期：' . ($summary['billing_interval'] ?? '未知'));
+        $this->line('已扣费至（UTC）：' . ($summary['charged_through'] ?? '未知'));
+        if ($summary['trial'] !== []) {
+            $this->line('演示额度与用量：' . json_encode($summary['trial'], JSON_UNESCAPED_UNICODE));
+        }
+
         return 0;
     }
 }

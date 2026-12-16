@@ -5,8 +5,10 @@ namespace Plugin\ProviderBridge\Controllers\User;
 use App\Http\Controllers\PluginController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Plugin\ProviderBridge\Exceptions\VoxApiException;
 use Plugin\ProviderBridge\Models\ExtSyncLog;
 use Plugin\ProviderBridge\Services\AccountManager;
+use Plugin\ProviderBridge\Services\DeviceAccessService;
 use Plugin\ProviderBridge\Services\PlanAccessManager;
 use Plugin\ProviderBridge\Services\ProviderService;
 use Throwable;
@@ -96,7 +98,10 @@ class ConfigController extends PluginController
 
         try {
             $client = $this->providerService->getVoxClient();
-            $binding = (new AccountManager($client, $this->providerService->getVoxProvider()))->ensureBinding($user);
+            $account = new AccountManager($client, $this->providerService->getVoxProvider());
+            $binding = $account->findBinding($user);
+            app(DeviceAccessService::class)->assertAllowed($client, $access, $binding, (int) ($data['device'] ?? 1));
+            $binding ??= $account->ensureBinding($user);
 
             $conf = $client->getConfig(
                 $binding->external_id,
@@ -105,6 +110,9 @@ class ConfigController extends PluginController
                 (int) ($data['device'] ?? 1),
                 'conf'
             );
+        } catch (VoxApiException $e) {
+            $audit('error', $e->detail);
+            return $this->fail([$e->responseStatus(), $e->userMessage()]);
         } catch (Throwable $e) {
             Log::warning('ProviderBridge config delivery failed', ['user_id' => $user->id]);
             $audit('error');

@@ -35,6 +35,10 @@ class SyncOrderToVox implements ShouldQueue
 
     public function handle(OrderSyncService $service): void
     {
+        if (!\Plugin\ProviderBridge\Services\PluginState::canRunBusinessJob()) {
+            return;
+        }
+
         $service->syncOrder($this->orderId);
     }
 

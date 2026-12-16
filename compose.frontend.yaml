@@ -1,0 +1,16 @@
+# 与 compose.yaml 合并；本地还须显式包含现有 compose.override.yaml。
+# 构建上下文按首个 Compose 文件的位置解析，要求两个仓库保持同级。
+services:
+  ez-theme:
+    image: local/ez-theme:${EZ_THEME_VERSION:-dev}
+    build:
+      context: ../EZ-Theme
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${EZ_THEME_PORT:-8080}:8080"
+    environment:
+      XBOARD_UPSTREAM: http://xboard:7001
+    depends_on:
+      xboard:
+        condition: service_started

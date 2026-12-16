@@ -54,3 +54,7 @@ python plugins/AdminMenuLinks/Tests/browser_check.py
 ```
 
 浏览器检查默认使用本机 Edge 的无头模式；可通过环境变量 `PLAYWRIGHT_CHANNEL` 更换已安装的浏览器通道（设为空则使用 Playwright Chromium），通过 `XBOARD_TEST_URL` 更换本地访问地址。测试覆盖实际侧边栏、新标签页、共享登录态、原有表格菜单、异步菜单、当前页跳转与不安全地址回退；API 使用模拟数据，不会操作真实用户或套餐。
+
+ProviderBridge 的流量监控菜单也使用独立页面跳转，提供邮箱查询和逐行明细；Webhook 日志仍使用管理端内部表格路由。浏览器检查同时验证这两种入口。
+
+同源独立菜单可显式设置 `redirect: true`，使旧 SPA 地址在首次访问、刷新或内部导航时自动迁移到独立页。流量监控已启用该选项，避免旧书签仍打开没有明细操作的兼容表格。

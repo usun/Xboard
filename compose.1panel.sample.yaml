@@ -1,4 +1,4 @@
-# Deployment for 1Panel users.
+﻿# Deployment for 1Panel users.
 #
 # 1Panel runs MySQL/Redis as separate containers on a Docker network named
 # `1panel-network`. To let Xboard reach them by their container hostname
@@ -11,7 +11,7 @@
 #   - Redis: choose the built-in Redis (already provided by this image)
 services:
   xboard:
-    image: ghcr.io/cedar2025/xboard:latest
+    image: ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f
     restart: unless-stopped
     ports:
       - "7001:7001"

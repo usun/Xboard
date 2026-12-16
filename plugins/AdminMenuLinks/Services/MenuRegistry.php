@@ -67,10 +67,14 @@ class MenuRegistry
             return null;
         }
 
-        return [
+        $link = [
             'route' => '/plugins/' . $code . '/' . $path,
             'url' => $url,
             'target' => ($menu['target'] ?? '_self') === '_blank' ? '_blank' : '_self',
         ];
+        if (($menu['redirect'] ?? false) === true && $local) {
+            $link['redirect'] = true;
+        }
+        return $link;
     }
 }

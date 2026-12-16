@@ -1,11 +1,11 @@
-# Split deployment for K8s users or operators who want to scale, restart and
+﻿# Split deployment for K8s users or operators who want to scale, restart and
 # limit each process independently. The single image is reused across services
 # by overriding the command and disabling the supervisor programs that are not
 # relevant to that role.
 #
 # Topology:
-#   caddy        ──┬─→ web        (HTTP)        :7001 → octane :7001
-#                  └─→ ws-server  (WebSocket)   /api/v2/server/ws → :8076
+#   caddy        鈹€鈹€鈹攢鈫?web        (HTTP)        :7001 鈫?octane :7001
+#                  鈹斺攢鈫?ws-server  (WebSocket)   /api/v2/server/ws 鈫?:8076
 #   horizon      (queue worker, no public port)
 #   redis        (state)
 services:
@@ -21,7 +21,7 @@ services:
       - ./.docker/caddy/Caddyfile.split:/etc/caddy/Caddyfile:ro
 
   web:
-    image: ghcr.io/cedar2025/xboard:latest
+    image: ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f
     restart: unless-stopped
     depends_on:
       - redis
@@ -38,7 +38,7 @@ services:
       ENABLE_WS_SERVER: "false"
 
   horizon:
-    image: ghcr.io/cedar2025/xboard:latest
+    image: ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f
     restart: unless-stopped
     depends_on:
       - redis
@@ -50,7 +50,7 @@ services:
       ENABLE_WS_SERVER: "false"
 
   ws-server:
-    image: ghcr.io/cedar2025/xboard:latest
+    image: ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f
     restart: unless-stopped
     depends_on:
       - redis

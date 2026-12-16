@@ -1,6 +1,6 @@
-services:
+﻿services:
   xboard:
-    image: ghcr.io/cedar2025/xboard:latest
+    image: ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f
     restart: unless-stopped
     network_mode: host
     volumes:

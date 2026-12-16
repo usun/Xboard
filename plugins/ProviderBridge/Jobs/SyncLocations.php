@@ -30,6 +30,10 @@ class SyncLocations implements ShouldQueue
 
     public function handle(ProviderService $providerService): void
     {
+        if (!\Plugin\ProviderBridge\Services\PluginState::canRunBusinessJob()) {
+            return;
+        }
+
         $provider = $providerService->getVoxProvider();
         (new LocationManager($providerService->getVoxClient(), $provider))->sync();
     }

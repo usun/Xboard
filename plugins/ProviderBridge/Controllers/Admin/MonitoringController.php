@@ -4,9 +4,12 @@ namespace Plugin\ProviderBridge\Controllers\Admin;
 
 use App\Http\Controllers\PluginController;
 use Illuminate\Http\Request;
+use Plugin\ProviderBridge\Jobs\ProcessVoxWebhook;
+use Plugin\ProviderBridge\Jobs\ReconcileEntitlements;
 use Plugin\ProviderBridge\Models\ExtTrafficSnapshot;
 use Plugin\ProviderBridge\Models\ExtWebhookEvent;
 use Plugin\ProviderBridge\Services\BillingMonitor;
+use Plugin\ProviderBridge\Services\PluginState;
 use Throwable;
 
 /**
@@ -96,5 +99,61 @@ class MonitoringController extends PluginController
             ]);
 
         return $this->success(['items' => $rows]);
+    }
+
+    /**
+     * 手动触发全量权益对账（异步执行，复用命令逻辑）。
+     */
+    public function reconcile()
+    {
+        if (!PluginState::canRunBusinessJob()) {
+            return $this->fail([409, '插件或 Vox 供应商未启用，无法执行对账']);
+        }
+
+        ReconcileEntitlements::dispatch();
+
+        return $this->success([
+            'queued' => true,
+            'message' => '权益对账任务已加入队列',
+        ]);
+    }
+
+    /**
+     * 重试 Webhook 事件。
+     *
+     * 传 id 时重试单条；不传时重试最近的失败事件。已处理/已忽略事件不重试，
+     * 处理任务本身会以当前状态为准，重复执行安全。
+     */
+    public function retryWebhooks(Request $request)
+    {
+        if (!PluginState::canRunBusinessJob()) {
+            return $this->fail([409, '插件或 Vox 供应商未启用，无法重试 Webhook']);
+        }
+
+        $request->validate(['id' => 'sometimes|integer|min:1']);
+
+        $id = $request->input('id');
+
+        if ($id !== null) {
+            $events = ExtWebhookEvent::query()
+                ->whereKey((int) $id)
+                ->whereNotIn('status', [ExtWebhookEvent::STATUS_PROCESSED, ExtWebhookEvent::STATUS_IGNORED])
+                ->get(['id']);
+        } else {
+            $events = ExtWebhookEvent::query()
+                ->where('status', ExtWebhookEvent::STATUS_FAILED)
+                ->orderBy('id')
+                ->limit(100)
+                ->get(['id']);
+        }
+
+        foreach ($events as $event) {
+            ProcessVoxWebhook::dispatch((int) $event->id);
+        }
+
+        return $this->success([
+            'queued' => $events->count(),
+            'message' => $events->isEmpty() ? '没有可重试的 Webhook 事件' : 'Webhook 重试任务已加入队列',
+        ]);
     }
 }

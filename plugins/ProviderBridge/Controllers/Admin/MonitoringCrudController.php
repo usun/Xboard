@@ -6,16 +6,13 @@ use App\Http\Controllers\PluginController;
 use Illuminate\Http\Request;
 use Plugin\ProviderBridge\Models\ExtTrafficSnapshot;
 use Plugin\ProviderBridge\Models\ExtWebhookEvent;
-use Plugin\ProviderBridge\Services\BillingMonitor;
-use Throwable;
 
 /**
  * 供 Xboard 管理端侧边栏菜单（config.json 的 admin_menus + admin_crud）调用的监控接口。
  *
- * 管理端通用 CRUD 只能渲染「单一表格」，因此这里把监控拆成三个只读表格：
+ * 管理端通用 CRUD 只能渲染「单一表格」，因此这里保留两个只读表格：
  * - traffic  共享流量账本（每个用户最近一条快照）
  * - webhooks Webhook 事件日志
- * - billing  上游余额与成本（单行概览）
  *
  * 契约与 admin SPA 的 pluginCrud 组件一致：
  * - list 返回 {data: [...], total: n}，分页参数 current/pageSize/search/sort_field/sort_order
@@ -27,19 +24,24 @@ class MonitoringCrudController extends PluginController
 {
     public function trafficList(Request $request)
     {
+        $request->validate(['email' => 'sometimes|nullable|string|max:255', 'search' => 'sometimes|nullable|string|max:255']);
         $current = max(1, (int) $request->input('current', 1));
         $pageSize = max(1, min(200, (int) $request->input('pageSize', 20)));
 
-        $query = ExtTrafficSnapshot::query()
+        $query = ExtTrafficSnapshot::query()->with('user:id,email')
             ->whereIn('id', function ($sub) {
                 $sub->selectRaw('MAX(id)')
                     ->from('ext_traffic_snapshots')
                     ->groupBy('provider_id', 'xboard_user_id');
             });
 
+        if ($email = trim((string) $request->input('email', ''))) {
+            $query->whereHas('user', fn ($q) => $q->where('email', 'like', '%' . $email . '%'));
+        }
         if ($search = trim((string) $request->input('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('external_id', 'like', '%' . $search . '%')
+                    ->orWhereHas('user', fn ($user) => $user->where('email', 'like', '%' . $search . '%'))
                     ->orWhereRaw('CAST(xboard_user_id AS CHAR) LIKE ?', ['%' . $search . '%']);
             });
         }
@@ -61,12 +63,14 @@ class MonitoringCrudController extends PluginController
             ->map(fn (ExtTrafficSnapshot $s) => [
                 'id' => $s->id,
                 'xboard_user_id' => $s->xboard_user_id,
+                'email' => $s->user?->email,
                 'external_id' => $s->external_id ?? '',
-                'quota' => self::fmtBytes($s->quota_bytes),
-                'self_used' => self::fmtBytes($s->self_used_bytes),
-                'vox_used' => self::fmtBytes($s->vox_used_bytes),
-                'vox_month_used' => self::fmtBytes($s->vox_month_used_bytes),
-                'remaining' => self::fmtBytes($s->remaining_bytes),
+                // 同一行统一单位，避免 1 GiB 与 1,010 MiB 的数字造成余额更大的错觉。
+                'quota' => self::fmtBytes($s->quota_bytes, true),
+                'self_used' => self::fmtBytes($s->self_used_bytes, true),
+                'vox_used' => self::fmtBytes($s->vox_used_bytes, true),
+                'vox_month_used' => self::fmtBytes($s->vox_month_used_bytes, true),
+                'remaining' => self::fmtBytes($s->remaining_bytes, true),
                 'vox_limit' => $s->vox_traffic_limit_gb !== null
                     ? number_format((float) $s->vox_traffic_limit_gb, 1) . ' GB'
                     : '',
@@ -74,7 +78,8 @@ class MonitoringCrudController extends PluginController
                 'sampled_at' => $s->sampled_at?->toDateTimeString() ?? '',
             ]);
 
-        return response()->json(['data' => $rows->all(), 'total' => $total]);
+        return response()->json(['data' => $rows->all(), 'total' => $total])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function webhooksList(Request $request)
@@ -120,44 +125,14 @@ class MonitoringCrudController extends PluginController
         return response()->json(['data' => $rows->all(), 'total' => $total]);
     }
 
-    public function billingList(Request $request)
-    {
-        try {
-            $b = app(BillingMonitor::class)->check();
-            $row = [
-                'id' => 1,
-                'level' => $b['level'] ?? 'error',
-                'available' => self::fmtMoney($b['available_cents'] ?? null, $b['currency'] ?? 'USD'),
-                'balance' => self::fmtMoney($b['balance_cents'] ?? null, $b['currency'] ?? 'USD'),
-                'daily_cost' => self::fmtMoney($b['daily_cost_cents'] ?? null, $b['currency'] ?? 'USD'),
-                'days_left' => isset($b['days_left']) ? $b['days_left'] : '',
-                'active_accounts' => (int) ($b['active_accounts'] ?? 0),
-                'billing_mode' => $b['billing_mode'] ?? '',
-                'demo' => (bool) ($b['demo'] ?? false),
-                'suspended' => (bool) ($b['suspended_for_balance'] ?? false),
-            ];
-        } catch (Throwable $e) {
-            $row = [
-                'id' => 1,
-                'level' => 'error',
-                'available' => '查询失败',
-                'balance' => '—',
-                'daily_cost' => '—',
-                'days_left' => '',
-                'active_accounts' => 0,
-                'billing_mode' => mb_substr($e->getMessage(), 0, 80),
-                'demo' => false,
-                'suspended' => false,
-            ];
-        }
-
-        return response()->json(['data' => [$row], 'total' => 1]);
-    }
-
-    private static function fmtBytes(?int $bytes): string
+    private static function fmtBytes(?int $bytes, bool $fixedUnit = false): string
     {
         if ($bytes === null) {
             return '—';
+        }
+
+        if ($fixedUnit) {
+            return number_format($bytes / (1024 ** 3), 3) . ' GiB';
         }
 
         $n = $bytes;
@@ -175,14 +150,5 @@ class MonitoringCrudController extends PluginController
         }
 
         return $sign . number_format($n / 1024, 1) . ' KB';
-    }
-
-    private static function fmtMoney(?int $cents, string $currency = 'USD'): string
-    {
-        if ($cents === null) {
-            return '—';
-        }
-
-        return $currency . ' ' . number_format($cents / 100, 2);
     }
 }

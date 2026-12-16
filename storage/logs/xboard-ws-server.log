@@ -43,3 +43,15 @@
 2026-12-01 23:00:26 pid:24 Workerman[artisan] stopping
 2026-12-01 23:00:26 pid:24 Workerman[artisan] has been stopped
 2026-12-01 23:00:39 pid:24 Workerman[artisan] start in DEBUG mode
+2026-12-03 21:19:08 pid:24 Workerman[artisan] received signal SIGINT
+2026-12-03 21:19:08 pid:24 Workerman[artisan] stopping
+2026-12-03 21:19:08 pid:24 worker[xboard-ws-server:48] exit with status 13
+2026-12-03 21:19:08 pid:24 Workerman[artisan] has been stopped
+2026-12-03 21:27:12 pid:24 Workerman[artisan] start in DEBUG mode
+2026-12-06 12:37:33 pid:25 Workerman[artisan] start in DEBUG mode
+2026-12-15 23:34:57 pid:25 Workerman[artisan] received signal SIGINT
+2026-12-15 23:34:57 pid:25 Workerman[artisan] stopping
+2026-12-15 23:34:57 pid:25 worker[xboard-ws-server:49] exit with status 13
+2026-12-15 23:34:57 pid:25 Workerman[artisan] has been stopped
+2026-12-15 23:35:57 pid:95 Workerman[artisan] start in DEBUG mode
+2026-12-16 12:27:36 pid:24 Workerman[artisan] start in DEBUG mode

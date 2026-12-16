@@ -64,7 +64,7 @@ with sync_playwright() as p:
         page = context.new_page()
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(ADMIN + '#/plugins/provider_bridge/plan-mappings')
+        page.goto(ADMIN + '#/plugins/provider_bridge/webhooks')
         page.wait_for_load_state('networkidle')
         check(page.locator('#plugin-admin-menu-links').count() == 1, '实际管理端已注入适配层')
         mapping = page.get_by_role('link', name='套餐映射（一站式）', exact=False)
@@ -80,6 +80,9 @@ with sync_playwright() as p:
         check(urlparse(popup.url).path == '/admin/plugin/provider-bridge/mapping', '侧边栏打开真实套餐映射页')
         expect(popup.locator('#authState')).to_have_text('已登录')
         expect(popup.locator('#plan')).to_contain_text('验证套餐')
+        popup.locator('#plan').select_option('1')
+        expect(popup.locator('#nodeGroup')).to_have_attribute('readonly', '')
+        expect(popup.locator('#nodeGroup')).to_have_value('未设置')
         check(popup.evaluate('window.opener === null'), '新页面没有来源窗口引用')
         popup.close()
         with page.expect_popup() as opened:
@@ -88,15 +91,56 @@ with sync_playwright() as p:
         popup.wait_for_load_state('networkidle')
         check(urlparse(popup.url).path == '/admin/plugin/provider-bridge/monitoring', '侧边栏打开真实运营监控页')
         expect(popup.locator('#authState')).to_have_text('已登录')
+        expect(popup.get_by_role('heading', name='上游余额与成本')).to_be_visible()
+        check(popup.locator('#trafficBody, #webhooksBody').count() == 0, '运营监控已移除流量账本与 Webhook 模块')
+        for width in [1440, 390]:
+            popup.set_viewport_size({'width': width, 'height': 1000})
+            for demo, title in [(True, '演示模式'), (False, '正式模式'), (None, '模式待确认')]:
+                popup.evaluate('''data => renderBilling(data)''', {
+                    'demo': demo, 'level': 'ok', 'available_cents': 1490, 'balance_cents': 1490,
+                    'daily_cost_cents': 50, 'days_left': 29, 'active_accounts': 2,
+                    'billing_mode': 'credit', 'billing_interval': 'continuous', 'can_activate': True,
+                    'trial': {'devices_per_user': 2, 'traffic': {'used_bytes': 0, 'limit_bytes': 100000000000}} if demo else {},
+                })
+                expect(popup.locator('#accountMode')).to_contain_text(title)
+                check(popup.evaluate('document.documentElement.scrollWidth <= innerWidth'), '账户模式模块在 ' + str(width) + 'px 无横向溢出')
+                output = Path(os.environ.get('TEMP', '.')) / 'opencode' / 'monitoring'
+                output.mkdir(parents=True, exist_ok=True)
+                popup.screenshot(path=str(output / (str(width) + '-' + str(demo) + '.png')), full_page=True)
+        popup.evaluate("renderBillingError(new Error('模拟查询失败'))")
+        expect(popup.locator('#accountMode')).to_contain_text('暂不可用')
+        expect(popup.locator('#billingDetails')).to_contain_text('暂不可用')
         popup.close()
 
-        # 原有表格继续使用管理端 SPA 内部路由。
-        table = page.locator('nav a').filter(has_text='套餐资源映射').first
-        check('/plugins/provider_bridge/plan-mappings' in table.get_attribute('href'), '原有表格链接未被改写')
+        traffic = page.get_by_role('link', name='流量监控', exact=False)
+        with page.expect_popup() as opened:
+            traffic.click()
+        popup = opened.value
+        popup.wait_for_load_state('networkidle')
+        check(urlparse(popup.url).path == '/admin/plugin/provider-bridge/traffic', '流量监控菜单打开邮箱查询和明细页面')
+        expect(popup.get_by_label('邮箱 / external_id')).to_be_visible()
+        popup.close()
+
+        # 已删除的重复入口不再出现，保留的表格继续使用管理端 SPA 内部路由。
+        check(page.locator('nav a').filter(has_text='套餐资源映射').count() == 0, '套餐资源映射表格菜单已删除')
+        check(page.locator('nav a').filter(has_text='上游余额').count() == 0, '上游余额表格菜单已删除')
+        table = page.locator('nav a').filter(has_text='Webhook 日志').first
+        check('/plugins/provider_bridge/webhooks' in table.get_attribute('href'), '保留表格链接未被改写')
         table.click()
         page.wait_for_load_state('networkidle')
-        check('/plugins/provider_bridge/plan-mappings' in page.url, '原有表格内部路由正常')
+        check('/plugins/provider_bridge/webhooks' in page.url, '保留表格内部路由正常')
         check(not errors, '管理端没有脚本运行错误：' + '; '.join(errors))
+
+        legacy = context.new_page()
+        legacy.goto(ADMIN + '#/plugins/provider_bridge/traffic')
+        legacy.wait_for_url(BASE + '/admin/plugin/provider-bridge/traffic')
+        expect(legacy.get_by_label('邮箱 / external_id')).to_be_visible()
+        check(True, '直接访问旧流量表格地址自动进入支持明细的新页面')
+        legacy.close()
+        page.evaluate("location.hash = '/plugins/provider_bridge/traffic'")
+        page.wait_for_url(BASE + '/admin/plugin/provider-bridge/traffic')
+        expect(page.get_by_label('邮箱 / external_id')).to_be_visible()
+        check(True, '管理端内部切换旧流量路由也进入新页面')
 
         # 独立测试路由适配、异步菜单和原生浏览器点击。
         fixture = context.new_page()

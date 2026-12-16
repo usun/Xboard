@@ -3,7 +3,6 @@
 namespace Plugin\ProviderBridge\Services;
 
 use App\Models\User;
-use Plugin\ProviderBridge\Models\ExtTrafficSnapshot;
 use Plugin\ProviderBridge\Models\ExtUserBinding;
 
 /**
@@ -14,12 +13,10 @@ use Plugin\ProviderBridge\Models\ExtUserBinding;
  */
 class StateReconciler
 {
-    /** 账本快照的有效期（秒），超过则回退到 Xboard 原生用量判断 */
-    public const SNAPSHOT_FRESH_SECONDS = 1800;
-
     public function __construct(
         private readonly ProviderService $providerService,
         private readonly EntitlementService $entitlement,
+        private readonly SharedQuotaService $quota,
     ) {
     }
 
@@ -77,28 +74,13 @@ class StateReconciler
     }
 
     /**
-     * 是否仍有剩余额度：优先使用 30 分钟内的账本快照（含 Vox 用量），
-     * 否则回退到 Xboard 原生 u/d（只含自有节点）。
+     * 是否仍有剩余额度：使用与权益判断一致的共享口径。
+     *
+     * 优先使用同一账期内 30 分钟内的账本快照（含 Vox 用量），
+     * 快照过期时回退到同一账期的最后成功采样，账期不一致时新账期从 0 起算。
      */
     public function hasRemaining(User $user, ?int $providerId = null): bool
     {
-        $quota = (int) ($user->transfer_enable ?? 0);
-
-        if ($quota <= 0) {
-            return true;
-        }
-
-        $snapshot = ExtTrafficSnapshot::query()
-            ->where('xboard_user_id', $user->id)
-            ->when($providerId !== null, fn ($query) => $query->where('provider_id', $providerId))
-            ->where('sampled_at', '>=', now()->subSeconds(self::SNAPSHOT_FRESH_SECONDS))
-            ->latest('sampled_at')
-            ->first();
-
-        if ($snapshot) {
-            return (int) $snapshot->remaining_bytes > 0;
-        }
-
-        return ($quota - (int) ($user->u ?? 0) - (int) ($user->d ?? 0)) > 0;
+        return $this->quota->hasRemaining($user, $providerId);
     }
 }

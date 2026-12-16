@@ -20,13 +20,24 @@
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
       menus.set(entry.route.replace(/\/+$/, ''), {
         href: url.href,
-        target: entry.target === '_blank' ? '_blank' : '_self'
+        target: entry.target === '_blank' ? '_blank' : '_self',
+        redirect: entry.redirect === true && url.origin === window.location.origin
       });
     } catch {
       // 无效地址保留原有管理端菜单行为。
     }
   }
   if (!menus.size) return;
+
+  // 显式迁移的旧页面地址在当前标签页跳转，兼容刷新、书签和 SPA 内部导航。
+  function redirectLegacyRoute() {
+    if (!window.location.hash.startsWith('#/')) return;
+    const pathname = new URL(window.location.hash.slice(1), window.location.origin).pathname.replace(/\/+$/, '');
+    const menu = menus.get(pathname);
+    if (menu?.redirect) window.location.replace(menu.href);
+  }
+  window.addEventListener('hashchange', redirectLegacyRoute);
+  redirectLegacyRoute();
 
   const adapted = new WeakMap();
 

@@ -1,4 +1,4 @@
-# Default deployment: bridge network with port 7001 published to the host.
+﻿# Default deployment: bridge network with port 7001 published to the host.
 # Suitable for: bare docker-compose, aaPanel + Docker manager, custom reverse
 # proxies (nginx, Caddy on host, Cloudflare Tunnel, etc.) that talk to
 # 127.0.0.1:7001 on the host.
@@ -10,7 +10,7 @@
 # use compose.host.sample.yaml.
 services:
   xboard:
-    image: ghcr.io/cedar2025/xboard:latest
+    image: ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f
     restart: unless-stopped
     ports:
       - "7001:7001"

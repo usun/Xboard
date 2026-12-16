@@ -1,6 +1,6 @@
 {
-    "masterProcessId": 47,
-    "managerProcessId": 49,
+    "masterProcessId": 48,
+    "managerProcessId": 50,
     "state": {
         "appName": "XBoard",
         "host": "127.0.0.1",

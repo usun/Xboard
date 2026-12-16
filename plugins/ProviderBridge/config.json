@@ -26,31 +26,18 @@
             "url": "/admin/plugin/provider-bridge/monitoring",
             "target": "_blank",
             "label": "独立页面",
-            "description": "新标签页打开余额、共享流量账本和 Webhook 日志的综合监控页面"
-        },
-        {
-            "id": "plan-mappings",
-            "title": "套餐资源映射",
-            "path": "plan-mappings",
-            "icon": "settings",
-            "label": "自建节点 + Vox",
-            "description": "为每个 Xboard 套餐配置 Vox 地区、协议与设备上限"
-        },
-        {
-            "id": "billing",
-            "title": "上游余额",
-            "path": "billing",
-            "icon": "credit-card",
-            "label": "余额与成本",
-            "description": "Vox 上游可用余额、账户余额、日成本与剩余天数"
+            "description": "新标签页查看上游余额与成本、计费状态及账户信息"
         },
         {
             "id": "traffic",
             "title": "流量监控",
             "path": "traffic",
+            "url": "/admin/plugin/provider-bridge/traffic",
+            "target": "_blank",
+            "redirect": true,
             "icon": "bar-chart-3",
             "label": "共享流量",
-            "description": "每个用户的共享流量账本：配额、自有/Vox 用量与剩余额度"
+            "description": "按注册邮箱查询共享流量账本，并查看用户用量趋势与每日明细"
         },
         {
             "id": "webhooks",
@@ -62,59 +49,6 @@
         }
     ],
     "admin_crud": {
-        "plan-mappings": {
-            "version": 1,
-            "title": "套餐资源映射",
-            "description": "本页为表格版。套餐下拉与 Vox 地区多选请从侧边栏“套餐映射（一站式）”进入。套餐 ID 即 Xboard 套餐的 plan_id；Vox 地区/协议用逗号分隔。",
-            "id_field": "id",
-            "api": {
-                "list": "/plugin/provider-bridge/plan-mappings/list",
-                "save": "/plugin/provider-bridge/plan-mappings/save",
-                "delete": "/plugin/provider-bridge/plan-mappings/delete"
-            },
-            "columns": [
-                { "key": "id", "title": "ID", "type": "number", "sortable": true, "width": 70 },
-                { "key": "plan_id", "title": "套餐 ID", "type": "number", "sortable": true },
-                { "key": "node_group", "title": "自建节点组", "type": "string" },
-                { "key": "locations", "title": "Vox 地区", "type": "string" },
-                { "key": "protocols", "title": "协议", "type": "string" },
-                { "key": "max_devices", "title": "设备上限", "type": "number" },
-                { "key": "enabled", "title": "启用", "type": "boolean" }
-            ],
-            "form": {
-                "plan_id": { "type": "number", "label": "Xboard 套餐 ID", "required": true, "placeholder": "1" },
-                "node_group": { "type": "string", "label": "自建节点组（可选，仅记录）", "placeholder": "Group A" },
-                "locations": { "type": "text", "label": "Vox 地区（逗号分隔）", "required": true, "placeholder": "hk,jp-tokyo,us-ohio" },
-                "protocols": { "type": "text", "label": "协议（逗号分隔）", "required": true, "placeholder": "vless,wireguard,amneziawg" },
-                "max_devices": { "type": "number", "label": "设备上限（1-5）", "value": 5 },
-                "enabled": { "type": "boolean", "label": "启用", "value": true }
-            },
-            "actions": { "create": true, "edit": true, "delete": true }
-        },
-        "billing": {
-            "version": 1,
-            "title": "上游余额与成本",
-            "description": "Vox 上游账单摘要，不含任何密钥。",
-            "id_field": "id",
-            "api": { "list": "/plugin/provider-bridge/billing/list" },
-            "columns": [
-                { "key": "level", "title": "状态", "type": "tag", "options": [
-                    { "value": "ok", "label": "正常", "variant": "success" },
-                    { "value": "low", "label": "余额偏低", "variant": "warning" },
-                    { "value": "exhausted", "label": "已耗尽", "variant": "destructive" },
-                    { "value": "error", "label": "查询失败", "variant": "destructive" }
-                ]},
-                { "key": "available", "title": "可用余额", "type": "string" },
-                { "key": "balance", "title": "账户余额", "type": "string" },
-                { "key": "daily_cost", "title": "日成本", "type": "string" },
-                { "key": "days_left", "title": "剩余天数", "type": "number" },
-                { "key": "active_accounts", "title": "活跃账户", "type": "number" },
-                { "key": "billing_mode", "title": "计费模式", "type": "string" },
-                { "key": "demo", "title": "演示模式", "type": "boolean" },
-                { "key": "suspended", "title": "余额暂停", "type": "boolean" }
-            ],
-            "actions": { "create": false, "edit": false, "delete": false }
-        },
         "traffic": {
             "version": 1,
             "title": "共享流量账本",
@@ -122,7 +56,7 @@
             "id_field": "id",
             "api": { "list": "/plugin/provider-bridge/traffic/list" },
             "columns": [
-                { "key": "xboard_user_id", "title": "用户", "type": "number", "sortable": true, "searchable": true },
+                { "key": "email", "title": "邮箱", "type": "string", "searchable": true },
                 { "key": "external_id", "title": "external_id", "type": "string", "searchable": true },
                 { "key": "quota", "title": "配额", "type": "string" },
                 { "key": "self_used", "title": "自有", "type": "string" },
@@ -172,6 +106,18 @@
             "label": "Vox API Base URL",
             "description": "Vox Partner API 根地址"
         },
+        "vox_api_key": {
+            "type": "string",
+            "default": "",
+            "label": "Vox API Key",
+            "description": "敏感字段：Vox Partner API Key（vxk_ 开头）。填写保存后自动转存为加密配置并从此处清空；留空表示不修改当前密钥"
+        },
+        "vox_webhook_secret": {
+            "type": "string",
+            "default": "",
+            "label": "Vox Webhook Secret",
+            "description": "敏感字段：Vox Webhook HMAC-SHA256 验签密钥，必须与 Vox 后台一致。填写保存后自动转存为加密配置并从此处清空；留空表示不修改。未配置时所有回调将被拒绝"
+        },
         "http_timeout": {
             "type": "number",
             "default": 15,
@@ -213,6 +159,36 @@
             "default": true,
             "label": "定时检查上游余额",
             "description": "开启后每小时查询一次 Vox /billing，余额不足时写入告警日志"
+        },
+        "webhook_backlog_schedule": {
+            "type": "boolean",
+            "default": true,
+            "label": "定时补派 Webhook 积压",
+            "description": "开启后每 10 分钟补派超时未处理或失败的 Webhook 事件"
+        },
+        "webhook_backlog_timeout_minutes": {
+            "type": "number",
+            "default": 10,
+            "label": "Webhook 积压超时（分钟）",
+            "description": "pending/processing 超过该时长仍未完成时视为丢失并重新派发"
+        },
+        "pending_order_scan_schedule": {
+            "type": "boolean",
+            "default": true,
+            "label": "定时补扫订单开通",
+            "description": "开启后每 30 分钟检查已完成但未成功同步 Vox 权益的订单并重新派发"
+        },
+        "pending_order_scan_hours": {
+            "type": "number",
+            "default": 24,
+            "label": "订单补扫回溯（小时）",
+            "description": "只补扫该时间范围内更新的已完成订单，避免重复处理历史订单"
+        },
+        "suspend_on_disable": {
+            "type": "boolean",
+            "default": true,
+            "label": "停用时暂停上游账户",
+            "description": "插件停用后异步暂停仍处于 active 的上游绑定；不会删除历史账本，失败会记录日志"
         }
     }
 }

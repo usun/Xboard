@@ -22,7 +22,6 @@ class MappingCommand extends Command
         {plan_id? : Xboard 套餐 ID}
         {--locations= : 逗号分隔的 Vox 地区 ID，如 hk,jp-tokyo}
         {--protocols= : 逗号分隔的协议，如 vless,wireguard,amneziawg}
-        {--node-group= : 自有节点组标识（可选）}
         {--devices=5 : 设备数上限}
         {--disable : 禁用该映射}
         {--enable : 启用该映射}';
@@ -104,7 +103,6 @@ class MappingCommand extends Command
             [
                 'locations' => array_values($locations),
                 'protocols' => array_values($protocols),
-                'node_group' => $this->option('node-group'),
                 'max_devices' => max(1, min(5, (int) $this->option('devices'))),
                 'enabled' => true,
             ]

@@ -2,6 +2,7 @@
 
 namespace Plugin\ProviderBridge\Services;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Plugin\ProviderBridge\Jobs\CheckVoxBilling;
 use Plugin\ProviderBridge\Jobs\ProcessVoxWebhook;
@@ -190,11 +191,18 @@ class WebhookHandler
             return 'ignored';
         }
 
+        // 乱序保护：上游事件可能延迟到达，较旧事件不得覆盖已处理的新状态。
+        // 以事件发生时间（payload.created，UTC）与绑定最近处理时间比较。
+        $eventAt = $this->eventTimestamp($payload);
+
+        if ($this->isStale($binding, $eventAt)) {
+            return 'ignored';
+        }
+
         if ($type === 'user.deleted') {
-            $binding->forceFill([
+            $this->applyBindingEvent($binding, $eventAt, [
                 'status' => ExtUserBinding::STATUS_DELETED,
-                'last_synced_at' => now(),
-            ])->save();
+            ]);
 
             return 'processed';
         }
@@ -206,10 +214,9 @@ class WebhookHandler
             // 一律先落库为暂停，绝不在事件回调中恢复。
             $reason = (string) ($data['user']['suspend_reason'] ?? '');
 
-            $binding->forceFill([
+            $this->applyBindingEvent($binding, $eventAt, [
                 'status' => ExtUserBinding::STATUS_SUSPENDED,
-                'last_synced_at' => now(),
-            ])->save();
+            ]);
 
             if ($reason === 'traffic_limit') {
                 SyncTraffic::dispatch($userId);
@@ -219,10 +226,9 @@ class WebhookHandler
         }
 
         if ($type === 'user.traffic_limit_reached') {
-            $binding->forceFill([
+            $this->applyBindingEvent($binding, $eventAt, [
                 'status' => ExtUserBinding::STATUS_SUSPENDED,
-                'last_synced_at' => now(),
-            ])->save();
+            ]);
 
             // 重算共享额度：仅有剩余额度时才可能（通过提高限额）恢复
             SyncTraffic::dispatch($userId);
@@ -230,9 +236,54 @@ class WebhookHandler
             return 'processed';
         }
 
-        // created / updated / resumed：以 Xboard 当前权益重算，resumed 额外要求仍有剩余额度
+        // created / updated / resumed：以 Xboard 当前权益重算，resumed 额外要求仍有剩余额度。
+        // 先记录事件时间，避免随后到达的旧事件再次覆盖。
+        $this->applyBindingEvent($binding, $eventAt, []);
         SyncUserStatus::dispatch($userId, $type === 'user.resumed');
 
         return 'processed';
+    }
+
+    /**
+     * 解析事件发生时间（UTC）；缺失或格式错误时返回 null，此时不做乱序判断。
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function eventTimestamp(array $payload): ?CarbonImmutable
+    {
+        $created = $payload['created'] ?? null;
+
+        if (!is_string($created) || trim($created) === '') {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse($created)->utc();
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function isStale(ExtUserBinding $binding, ?CarbonImmutable $eventAt): bool
+    {
+        return $eventAt !== null
+            && $binding->last_event_at !== null
+            && $eventAt->lt($binding->last_event_at);
+    }
+
+    /**
+     * 写入绑定状态并记录事件时间。
+     *
+     * last_event_at 按应用时区存储，读取时才能还原为同一时刻；上游时间统一为 UTC。
+     */
+    private function applyBindingEvent(ExtUserBinding $binding, ?CarbonImmutable $eventAt, array $attributes): void
+    {
+        $attributes['last_synced_at'] = now();
+
+        if ($eventAt !== null) {
+            $attributes['last_event_at'] = $eventAt->setTimezone(config('app.timezone'));
+        }
+
+        $binding->forceFill($attributes)->save();
     }
 }

@@ -1,8 +1,9 @@
 # ProviderBridge 项目需求与技术实现方案
 
 > 文档用途：作为 AI 编程助手、开发者和后续维护人员的项目上下文文件。\
-> 文档状态：源码定制与 Provider 可选架构基线；相关兼容能力尚待实现与验收。\
-> 目标：基于 Xboard 源码定制，保留完整原生业务；通过可选 ProviderBridge
+> 更新日期：2026-12-03；本文是需求与架构主规范，实施顺序见 [plan.md](plan.md)。\
+> 技术路线：Xboard 后端和原生管理端仅通过插件扩展，使用上游发行版本；只有 EZ-Theme 用户端继续源码开发。\
+> 目标：保留完整原生业务；通过可选 ProviderBridge
 > 模块接入 Vox 等上游，统一管理套餐权益、订阅交付和流量额度。
 > 未安装或未启用 Provider 时，产品仍须完整支持纯自建节点运营。\
 > 重要原则：本文区分"已确定的设计决策"和"必须在实际部署版本中验证的技术细节"，不得把待验证事项当作已实现能力。
@@ -26,67 +27,36 @@ Docker Compose 版本部署，项目希望通过上游 Vox Partner API
 4.  尽可能让自有节点与 Vox VLESS 节点出现在同一条 Xboard 订阅中。
 5.  WireGuard / AmneziaWG 使用 ProviderBridge 独立配置入口交付。
 6.  自有节点流量与 Vox 流量纳入 Xboard 套餐的统一额度核算。
-7.  不引入独立 NestJS 服务、独立业务数据库、独立 Redis 或额外 Compose
-    项目。
+7.  生产架构不为 Provider 引入独立 NestJS 服务、独立业务数据库、独立 Redis
+    或额外 Compose 项目；测试环境的数据与队列仍须隔离。
 8.  同一套产品同时支持纯自建模式与 Provider 扩展模式，不维护两套用户端、
     管理端或核心业务；Provider 不得成为原生功能运行的前置条件。
 9.  ProviderBridge 按统一契约与供应商适配器设计，Vox 是首个实现；新增供应商
     不应要求重写核心业务或复制一套页面。
-10. 实现采用最小必要改动，优先复用现有扩展点；不因源码可修改而调整与
-    Provider 无关的 Xboard 业务、接口、表结构或页面。
+10. 所有后端及管理端新增业务限定在插件边界内，不修改 Xboard 核心源码、
+    原生管理端打包资源或原生业务表结构。扩展点缺口按 2.5 处理。
 
 ## 2. 已确定的技术决策
 
-  -----------------------------------------------------------------------
-  项目                                决策
-  ----------------------------------- -----------------------------------
-  主系统                              `cedar2025/Xboard`
-
-  分支                                源码开发基线待版本核验；`compose`
-                                      仅作为现有部署配置参考
-
-  部署                                普通 Linux VPS + Docker Compose
-
-  数据库                              MySQL 8.4 LTS（先验证与当前 Xboard
-                                      版本兼容性）
-
-  缓存/队列                           复用 Xboard 当前 Redis
-                                      配置和队列机制
-
-  后端                                Xboard 原生 Laravel / PHP
-
-  扩展模块                            可选 `plugins/ProviderBridge/`，
-                                      保留业务模块边界
-
-  前端                                基于版本匹配的用户端、管理端源码增量
-                                      扩展；源码仓库和技术栈须分别核验
-
-  业务数据                            与 Xboard 共用 MySQL 数据库
-
-  插件表                              统一使用 `ext_` 前缀
-
-  自有节点                            继续由 Xboard-Node / Xboard
-                                      原生节点机制管理
-
-  Vox 节点                            由 ProviderBridge 直接调用 Vox
-                                      Partner API 管理，不伪装成
-                                      Xboard-Node
-
-  VLESS 交付                          目标是通过 Xboard
-                                      原生订阅整合，需先验证 Hook 和 DTO
-
-  WireGuard / AmneziaWG               ProviderBridge 独立配置接口
-
-  流量策略                            无上游权益时按原生统计；有上游权益时
-                                      `shared` 共用额度，最终一致性核算
-
-  设备策略                            Vox 设备遵循上游限制；不将该限制
-                                      自动应用于纯自建套餐
-
-  数据库迁移                          插件 database/migrations 由 Xboard
-                                      在安装时自动运行，记录在 Laravel
-                                      原生 migrations 表（见 10.4）
-  -----------------------------------------------------------------------
+| 项目 | 决策 |
+|---|---|
+| 主系统 | `cedar2025/Xboard` |
+| 运行基线 | 上游发行镜像与配套管理端资源；固定镜像 digest，部署仓库提交不等于镜像版本 |
+| 部署 | 普通 Linux VPS + Docker Compose |
+| 数据库 | MySQL 8.4 系列，须验证目标 Xboard 版本兼容性 |
+| 缓存与队列 | 复用 Xboard 的 Redis 配置和队列机制 |
+| 后端 | 原生 Laravel / PHP，仅通过插件扩展 |
+| 扩展模块 | 可选 `plugins/ProviderBridge/`，保持供应商适配边界 |
+| 用户端 | Fork EZ-Theme，在独立仓库源码开发 |
+| 原生管理端 | 使用发行资源，通过插件菜单、CRUD 和必要的插件页面扩展 |
+| 业务数据 | 与 Xboard 共用 MySQL 数据库，插件表使用 `ext_` 前缀 |
+| 自有节点 | 继续由 Xboard-Node / Xboard 原生机制管理 |
+| Vox 节点 | 仅由插件访问 Vox Partner API，不伪装成 Xboard-Node |
+| VLESS 交付 | 目标是追加到原生订阅，需验证 Hook、DTO 及客户端兼容性 |
+| WireGuard / AmneziaWG | 插件独立配置接口 |
+| 流量策略 | 无上游权益时按原生统计；有权益时按 `shared` 统一核算，采用最终一致性控制 |
+| 设备策略 | 遵循对应上游限制，不自动应用于纯自建套餐 |
+| 数据库迁移 | 使用目标版本插件迁移机制，记录在 Laravel `migrations`；运行行为须复核（见 10.4） |
 
 ### 2.1 重要架构原则
 
@@ -106,27 +76,52 @@ Docker Compose 版本部署，项目希望通过上游 Vox Partner API
 -   私钥、VLESS 凭证、WireGuard
     配置等敏感内容不得写入普通日志或长期缓存。
 
-### 2.2 开发方式：基于源码定制，Provider 保持可选
+### 2.2 开发方式与不定制核心源码的原因
 
-本节及 2.3 至 2.5 是当前架构要求，取代早期“只在部署目录开发、不依赖源码”的约束。
-这是开发路线调整，不表示本地已经完成源码切换、前端构建或双模式兼容。
+**已确定的开发边界：**
 
--   在自己的 Fork 中维护版本固定的后端及匹配的前端源码；用户端和管理端
-    源码的公开位置、可构建性与部署版本必须分别核验，不能用构建产物替代源码。
--   当前 `compose` 分支是部署配置，运行官方预构建镜像；后续定制版本需要
-    自己的构建、镜像和发布流程。现有目录、数据卷与未提交代码应先保全，
-    不直接覆盖或切换现有部署目录。
--   用户端与管理端在原页面中增量扩展，保留当前已启用的原生功能；不再把
-    独立页面、重复登录和运行时菜单注入作为正式产品的主要接入方式。
--   复用 ProviderBridge 已有 API 客户端、任务、映射与账本，保持适配层边界；
-    可以通过插件装载，但不再为“零核心改动”强行绕过原生页面和接口。
--   核心与 Provider 通过稳定接口和运行时能力判断协作；原生入口不得无条件
-    引用可选模块的类、配置、路由或数据表。
--   源码定制遵循 2.5 的最小改动边界；能够通过现有 Hook、事件或模块完成的
-    功能，不额外修改核心，不顺带重构无关业务。
--   自定义镜像、核心源码、前端产物、数据库迁移和 Provider 模块记录明确版本；
-    在隔离的本地 Docker Compose 环境测试后再发布，不能用变化中的 `latest`
-    充当可重复的定制版本基线。
+| 部分 | 实施方式 | 不纳入本项目的工作 |
+|---|---|---|
+| Xboard 后端 | 上游发行镜像，ProviderBridge 通过插件 Hook、事件、路由、迁移和任务扩展 | Fork 核心业务、挂载整套后端源码、构建定制核心镜像 |
+| Xboard 原生管理端 | 保留配套发行资源；新增能力使用插件菜单、CRUD 和必要的插件页面 | 修改原生页面源码、反编译重写或手改带哈希的 JS/CSS |
+| ProviderBridge | 维护插件源码、自有页面及 `ext_` 表，复用原生身份和业务事实 | 复制用户、订单、支付系统，建立第二套管理员账号 |
+| EZ-Theme 用户端 | 在独立 Fork 中维护源码、锁文件、构建与部署产物 | 将用户端可编辑误认为原生管理端也有可构建源码 |
+
+**用户端开发公约：** 后续对 EZ-Theme 用户端的修改，如无特殊说明，默认仅针对 `PANEL_TYPE: 'usun-xboard'` 模式，包括功能、页面、样式、交互和接口适配。项目专属逻辑统一使用 `isUsunXboard()` 判断；涉及共享组件、公共样式或请求层时，也须将行为变化限定在该模式内，保持 `V2board`、`Xiao-V2board` 和 `Xboard` 的既有行为与连接配置兼容。只有明确要求适用于其他类型或所有类型时，才扩大修改范围。`usun-xboard` 继承 Xboard 接口兼容行为，ProviderBridge 等可选功能仍须按后端实际能力与用户权益启用：前端通过插件 `capabilities` 接口在运行时探测（插件停用后路由不存在，收到 404 即回退原生接口），不以构建期 `isUsunXboard()` 代替启用状态判断。能力结果的内存与会话缓存均在 5 分钟后失效；网络错误及无效响应不缓存为停用，也不展示缺少账本用量的原生余额。供应商停用但插件仍启用时，聚合节点与历史流量查询继续开放，配置交付及设备能力关闭。
+
+**平台资源统一展示公约（2026-12-06）：** 用户购买和使用的是平台统一资源。用户端不以 Vox、其他供应商、自建或原生等资源来源区分服务；来源归属仅供管理端运营、对账和排障使用。
+
+- 用户端流量页与仪表盘仅展示套餐总额度、总用量、剩余流量和统一账单记录；不展示来源筛选、分来源卡片／曲线／表格列、供应商采样状态或供应商专属降级原因。用户接口按白名单输出平台汇总，不直接暴露内部来源分账结构。
+- 用户可见的节点标签、节点名称、订阅名称、提示与错误文案遵循同一原则，不自动添加供应商品牌或“自建”标识。地区、协议、计费倍率、可用性等影响使用的真实属性仍可如实展示；不把来源隐藏等同于承诺所有节点性能或功能相同。
+- 更新延迟、账期待同步、估算与暂不可用等影响用户判断的状态必须保留，使用平台通用文案，不以隐藏来源为由隐瞒数据不完整或将缺失量伪装为零。统计失败不得回退到漏计已消耗流量的余额。
+- 内部继续按来源、供应商实例、账期、倍率与原记账边界保存明细，管理端保留区分及核对能力；统一展示不得覆盖原始账本、重复应用倍率、改写原生计数或改变套餐扣费规则。
+- 历史日汇总按已有账单日期归并为用户记录，不宣称已精确重分配至同一自然日或时区。查询日期标签统一使用平台选定的账单日期窗口，缺失日期保持缺失；查询期间已记录流量与当前账期总量分别表达。
+- 验收须覆盖纯原生、纯供应商和混合资源，确认用户页、图例、表头、提示及流量用户响应无来源信息，后台仍可分账；同时验证总量一致、零用量／缺失值、跨月跨日、待同步与异常状态。默认仍仅影响 `usun-xboard`。
+
+本次决策取代旧版“后端及两套前端源码增量定制”的路线。读取后端源码以理解
+接口、核对 Hook、排查兼容问题仍然允许；不把源码核查等同于修改和发布核心。
+
+**选择该路线的原因：**
+
+1. **已核查的前端仓库不能形成完整定制基线。** 历史核查记录显示，固定版本的
+   Xboard 用户端及 `xboard-admin-dist` 提供的是构建产物，缺少完整组件工程、
+   依赖锁文件与构建配置。拉取后端或初始化子模块不会补齐原始前端工程；
+   手改打包文件无法替代可维护的源码开发。结论仅限已核查版本，详见
+   [源码核查记录](development/FRONTEND_SOURCE_AUDIT.md)，不推断其他版本或私有仓库。
+2. **后端源码可用，但没有必要为供应商集成维护核心分叉。** ProviderBridge
+   已有事件、订阅适配、账本和管理接口代码；优先验证并补齐插件，比同时维护核心
+   分支、构建链与自定义镜像更符合当前集成目标。现有代码不代表全部扩展点均已满足需求。
+3. **保留上游升级路径和原生业务边界。** 账户、订单、支付与自建节点继续由原生
+   系统维护，减少合并上游升级时对这些业务的回归范围。插件、用户端及镜像之间
+   仍须做配套版本记录和升级回归，插件路线不等于没有兼容成本。
+4. **把前端投入用于有源码且已能构建的工程。** EZ-Theme 已在当前本机工具链下
+   完成锁文件重装、两次一致构建和公共页面验证；因此用户体验整合集中在该工程。
+   管理端运营需求由插件承接，不另建整套后台。
+5. **降低发布与回滚的耦合。** 分别记录发行镜像、管理端资源、插件、迁移与
+   EZ-Theme 产物版本，避免把一次供应商功能变更变成核心镜像和整套前端的联合重建。
+
+不得以“后端闭源”作为理由；本次限制源于开发与维护策略，以及已核查管理端
+工程资源不完整。后端、管理端固定版本的真实插件能力仍须在目标镜像内核验。
 
 ### 2.3 Provider 可选模式与兼容要求（设计要求，尚未完整实现）
 
@@ -171,7 +166,8 @@ Docker Compose 版本部署，项目希望通过上游 Vox Partner API
     相应供应商的撤权能力处理。停用和卸载均不得默认删除历史账本。
 -   有接入历史的环境必须先完成收尾才能卸载模块；卸载后本账期核算结果仍须
     可由核心使用，不能因扩展表或适配代码不可用而返还已消耗额度。具体持久化
-    方式在源码整合时确定，未完成该能力前不允许此类环境直接卸载。
+    方式在插件停用与卸载方案中确定；不得通过修改核心实现，未完成该能力前
+    不允许有历史用量的环境直接卸载。
 -   上游故障不能自动切换成“从未接入 Provider”，也不能自动恢复已过期或已耗尽
     额度的用户。恢复后按幂等规则补偿，并展示同步结果。
 
@@ -210,24 +206,26 @@ Docker Compose 版本部署，项目希望通过上游 Vox Partner API
 -   首先以 Vox 实现验证边界，再用一个不含真实凭证的替代适配器验证可替换性、
     能力缺失和实例隔离；不预先建设插件市场或通用工作流引擎。
 
-### 2.5 Xboard 最小改动边界（实施要求）
+### 2.5 插件扩展边界与缺口处理（实施要求）
 
--   接入顺序：优先使用已存在且经版本核验的 Hook、事件、插件路由和前端组件；
-    确有缺口时，只在必要位置增加供应商中立的接口或扩展点。
--   核心接入范围限于权益生命周期通知、订阅聚合、统一额度决策以及对应页面
-    的可选展示等实际需求；核心只依赖中立契约，供应商具体调用留在适配模块。
-    无模块时扩展点返回原生结果，不要求加载可选表或供应商代码。
+-   仅使用目标版本已有且已核验的 Hook、事件、插件路由、迁移、命令、计划任务
+    和管理端扩展能力；不修改核心控制器、模型、服务或原生管理端构建产物。
+-   允许在 ProviderBridge 内编写 PHP、插件页面和版本受控的菜单兼容层。
+    兼容层必须可停用并接受管理端升级回归，不得覆盖原生打包文件或绕过管理权限。
 -   登录认证、支付渠道、订单金额与状态机、优惠券、邀请佣金、工单、公告等
     无关规则保持原行为；如需订单完成通知，只接入完成后的扩展点，不改写支付
     成功条件，也不在原生事务中等待上游调用。
 -   新增供应商业务数据优先使用模块自有表，不为 Vox 专有字段修改原生表；
     现有 API 字段和语义保持兼容，扩展字段可选，原生请求不因缺少供应商配置失败。
--   前端只调整实际涉及的入口、页面和组件，复用现有认证、路由与设计规范；
-    不为 Provider 接入整体重写用户端或管理端，不批量格式化无关文件。
--   每项核心改动记录文件、原因、现有扩展点为何不足、无 Provider 时的行为及
-    回归范围；将核心接入、适配器、页面和无关修复分开组织，便于审查与同步上游。
--   验收同时检查功能和差异：新增替代供应商不修改核心业务；未接入 Provider
-    的原生功能通过回归，且核心差异仅包含已经说明必要性的改动。
+-   EZ-Theme 中只调整实际涉及的页面、组件及请求封装；原生管理页面保留原有
+    字段语义，包含上游的总流量由插件账本展示，不往原生 `u/d` 写入上游消耗。
+-   缺少必需扩展点时，记录受影响需求、目标版本、验证结果与替代方案：优先
+    选择兼容发行版本、向上游提扩展请求、使用插件独立入口或明确缩减功能范围。
+    不自动回退到修改核心、注入数据库节点或修改管理端产物；改变路线需另作决策。
+-   共享额度的自建侧授权过滤、存量连接收敛及订阅 DTO 都属于待验证项。
+    没有可用扩展能力时应明确阻塞对应需求，不以页面展示或单侧暂停代替完整验收。
+-   验收同时检查功能和差异：Xboard 核心及原生管理端产物无定制补丁；
+    无 Provider 时原生功能通过回归，新增供应商不修改核心业务。
 
 ------------------------------------------------------------------------
 
@@ -237,7 +235,10 @@ Docker Compose 版本部署，项目希望通过上游 Vox Partner API
 用户 / 客户端
     |
     v
-Xboard 用户中心、套餐、订单、支付、订阅
+EZ-Theme 用户端（独立源码工程）
+    |
+    v
+Xboard 原生 API（发行镜像）：账户、套餐、订单、支付、订阅
     |
     +-------------------------------+
     |                               |
@@ -340,7 +341,7 @@ Reality；具体地区可用协议以 `/locations` 返回结果为准。
 `Providers/Vox/DTO/LocationDTO` 和 `UserDTO`，且要求设备、配置与余额等方法。
 这是现有代码的耦合点，不代表通用多供应商架构已经完成。
 
-源码整合时逐步将公共 DTO 和能力边界抽出，调整现有调用方并保留 Vox 行为；
+在插件内逐步将公共 DTO 和能力边界抽出，调整现有调用方并保留 Vox 行为；
 命名与签名在重构时确定。本节不把设计接口写成已经存在的 Xboard API。
 
 ------------------------------------------------------------------------
@@ -386,7 +387,7 @@ Xboard 的 `plan_id` 查询资源映射。
 Xboard 订单完成
     |
     v
-order.open.after（需在实际 Compose commit 验证）
+order.open.after（需在实际运行镜像中验证）
     |
     v
 dispatch SyncOrderToVox Job
@@ -433,8 +434,8 @@ dispatch SyncOrderToVox Job
 -   `client.subscribe.servers`：此前公开源码检索显示它可能位于订阅控制器取得自有节点后、交给协议处理器前，是优先验证对象。
 -   `protocol.servers.filtered`：此前检索发现它可能位于协议基类构造阶段的服务器过滤逻辑中，是次级候选。
 
-**不能假设任一 Hook 在实际 `compose` 分支中存在或参数一致。必须检查当前
-commit 的源码。**
+**部署仓库的 `compose` 分支不包含运行中的核心实现。必须检查固定发行镜像内
+对应 Hook、参数与 DTO，不能用部署仓库提交代替运行版本核验。**
 
 必须验证：
 
@@ -454,6 +455,15 @@ commit 的源码。**
 
 若原生合并不可行，降级方案是由 ProviderBridge 提供独立 VLESS
 配置/订阅入口，而不是伪造 Xboard 节点数据库记录。
+
+订阅流量口径（2026-12-10 核验）：发行镜像的原生协议只输出
+`upload/download/total`，各客户端按 `total − upload − download` 展示剩余，均不含
+Vox 用量。插件在 `client.subscribe.servers` 过滤器内、协议实例化前，按用户端
+流量接口同一口径（`TrafficReadService::summary()`）把共享已用量并入
+`download`，`total` 保持套餐额度，使订阅剩余等于 `remaining_bytes`。该折算仅
+修改本次请求的用户属性，不写库；账期未同步、无限额度或账本异常时保持原生
+`u/d/transfer_enable`。因 Hook 位于协议选择之前，原生 Loon、QuantumultX、
+Shadowrocket、Shadowsocks 等无插件处理器的格式同样生效；插件停用后回到原生行为。
 
 ### 6.3 WireGuard / AmneziaWG 独立配置
 
@@ -581,6 +591,10 @@ Vox 达到上游月限额时可能自动 suspend，并在 UTC
     秒内，需再次核对）。
 7.  事件可能重复或乱序，处理逻辑必须幂等并以当前上游状态/本地权益为准。
 8.  验签失败、处理失败和重试都要有审计记录，但不得记录密钥或配置正文。
+9.  乱序保护以事件发生时间 `payload.created`（UTC）为准，绑定表记录
+    `last_event_at`；早于已处理时间的旧事件标记为忽略，不覆盖新状态。
+10. 插件停用后 Webhook 任务不执行业务动作，事件保持 `pending`，重新启用后由
+    积压扫描补派，避免停用期间的旧任务恢复权限。
 
 ### 9.2 队列任务建议
 
@@ -665,11 +679,12 @@ Webhook 表必须按供应商实例与事件 ID 建立去重约束，避免不�
 
 ### 10.4 数据库迁移机制
 
-已核验（`upstream/master`）：Xboard 的 `PluginManager::install()` 会自动运行
+历史核查记录显示，Xboard 的 `PluginManager::install()` 会自动运行
 插件 `database/migrations` 目录下的迁移，记录在 **Laravel 原生 `migrations`
 表**中（`runMigrations()` 调用 `$migrator->run([$migrationsPath])`）；插件
-更新（`update()`）时也会再次运行增量迁移。因此**不需要**自定义
-`ext_schema_migrations` 表，也不需要插件自带的 install/migrate 命令。
+更新（`update()`）时也会再次运行增量迁移。正式使用前须在目标镜像复核安装、
+更新和卸载行为；优先使用该机制，不另建 `ext_schema_migrations` 表或重复的
+install/migrate 命令。数据库回滚与插件卸载是不同操作，不能自动删除历史账本。
 
 迁移文件放在 `plugins/ProviderBridge/database/migrations/`，使用标准 Laravel
 Migration（文件名与类名对应，例如
@@ -683,163 +698,89 @@ Migration（文件名与类名对应，例如
 
 ------------------------------------------------------------------------
 
-## 11. 插件目录建议
+## 11. 插件目录与代码维护
+
+现有目录组织如下，省略具体业务文件；目录存在不代表对应功能已经验收。
 
 ``` text
 plugins/ProviderBridge/
 ├── Plugin.php
 ├── config.json
-├── Contracts/
-│   └── ProviderInterface.php
-├── Providers/
-│   └── Vox/
-│       ├── VoxClient.php
-│       ├── VoxProvider.php
-│       ├── VoxWebhookVerifier.php
-│       └── DTO/
-│           ├── UserDTO.php
-│           ├── LocationDTO.php
-│           ├── TrafficDTO.php
-│           └── ConfigDTO.php
-├── Services/
-│   ├── AccountManager.php
-│   ├── LocationManager.php
-│   ├── PlanAccessManager.php
-│   ├── TrafficManager.php
-│   ├── ConfigService.php
-│   ├── VoxSubscriptionAdapter.php
-│   ├── WebhookHandler.php
-│   ├── BillingMonitor.php
-│   └── OrderSyncService.php
-├── Jobs/
-│   ├── SyncOrderToVox.php
-│   ├── SyncUserStatus.php
-│   ├── SyncTraffic.php
-│   ├── ProcessVoxWebhook.php
-│   ├── SyncLocations.php
-│   ├── CheckVoxBilling.php
-│   └── ReconcileProviderState.php
+├── Contracts/                 # 公共契约，待进一步去除 Vox DTO 耦合
+├── Providers/Vox/             # Vox 客户端、适配器及专有 DTO
+├── Services/                  # 权益编排、订阅转换、账本和补偿
+├── Jobs/                      # 队列任务
 ├── Controllers/
 │   ├── Admin/
 │   ├── User/
 │   └── Webhook/
-├── Models/
-│   ├── ExtProvider.php
-│   ├── ExtUserBinding.php
-│   ├── ExtPlanMapping.php
-│   ├── ExtProviderLocation.php
-│   ├── ExtTrafficSnapshot.php
-│   ├── ExtTrafficRecord.php
-│   ├── ExtWebhookEvent.php
-│   └── ExtSyncLog.php
-├── Database/
-│   └── Migrations/
-├── Commands/
-│   ├── InstallCommand.php
-│   ├── MigrateCommand.php
-│   ├── SyncLocationsCommand.php
-│   ├── SyncTrafficCommand.php
-│   ├── CheckBillingCommand.php
-│   └── ReconcileCommand.php
-├── routes/
-│   └── api.php
-└── Tests/
+├── Models/                    # 插件业务模型
+├── database/migrations/       # 小写目录，由目标版本插件机制执行
+├── Commands/                  # 同步、状态检查、对账等命令
+├── resources/views/           # 插件管理页面
+└── routes/api.php             # 用户、管理及 Webhook 路由
 ```
 
-此目录是建议结构，最终应服从 Xboard 当前 Plugin Loader
-对命名空间、路由和文件发现的要求。
+新增代码遵循目标版本 Plugin Loader 的命名空间和文件发现约定。测试使用独立数据库
+和 Mock 上游；不为测试把后端核心源码挂载成运行版本，不重复建设插件安装器。
 
 ------------------------------------------------------------------------
 
 ## 12. Xboard Plugin 接入点与待核验清单
 
-### 12.0 已核验结果（`upstream/master`，核验日期 2026-12-01）
+### 12.0 当前代码证据与运行版本核验边界
 
-下列 Hook 已在源码中确认存在（行号为 `upstream/master` 当前提交）。部署镜像
-`ghcr.io/cedar2025/xboard:latest` 由 master 构建，开始开发前仍应通过容器内源码
-（`docker compose exec xboard cat ...`）复核签名，以防镜像版本落后或领先。
+本次直接检查了本地 `plugins/ProviderBridge/Plugin.php` 与 `routes/api.php`。
+插件注册行为可从代码确认，但注册了名称不代表运行镜像一定触发对应 Hook。
+旧版未绑定镜像 digest 的远程源码行号和“全部已验证”表述不再作为兼容性证明。
 
-| Hook | 类型 | 位置 | 签名 / 载荷 |
-| --- | --- | --- | --- |
-| `order.open.after` | action | `app/Services/OrderService.php:185` | `HookManager::call('order.open.after', $order)` |
-| `order.cancel.after` | action | `app/Services/OrderService.php:390` | `HookManager::call('order.cancel.after', $cancelledOrder)` |
-| `user.register.after` | action | `app/Services/Auth/RegisterService.php:184` | `HookManager::call('user.register.after', $user)` |
-| `traffic.reset.after` | action | `app/Services/TrafficResetService.php:64` | `HookManager::call('traffic.reset.after', $user)` |
-| `client.subscribe.servers` | filter | `app/Http/Controllers/V1/Client/ClientController.php:58` | `HookManager::filter('client.subscribe.servers', $servers, $user, $request)` |
-| `protocol.servers.filtered` | filter | `app/Support/AbstractProtocol.php:66` | `HookManager::filter('protocol.servers.filtered', $this->filterServersByVersion())` |
-| `server.users.get` | filter | `app/Services/ServerService.php:111` | `HookManager::filter('server.users.get', $users, $node)` |
+| 接入点 | 本地代码状态 | 仍需在目标运行版本验证 |
+|---|---|---|
+| `order.open.after` | `boot()` 注册订单同步监听器 | 事件触发时机、载荷、支付事务边界及重复事件 |
+| `order.cancel.after` | `boot()` 注册同一订单事件处理入口 | 取消语义及是否覆盖退款、人工调整等场景 |
+| `traffic.reset.after` | `boot()` 注册流量同步监听器 | 重置时机、账期来源、队列幂等与历史用量 |
+| `client.subscribe.servers` | `boot()` 注册 VLESS 合并与订阅流量口径过滤器 | 参数、临时节点结构、客户端输出和异常隔离 |
+| `server.users.get` | 当前 `boot()` 未注册；共享额度控制候选 | 可用性、缓存、授权刷新与存量连接收敛，不能视为已实现 |
+| `protocol.servers.filtered` | 当前未采用；订阅适配的备选核查点 | 是否存在及是否确有采用必要，避免重复注入 |
 
-补充：
+当前路由代码区分了用户、管理员与 Webhook 入口：用户接口采用 `user` 中间件，
+管理接口采用 `admin` 中间件；Webhook 不使用登录态，须单独验证签名实现。
+管理端还存在 `/api/v2/{secure_path}/plugin/provider-bridge/...` 形式的插件接口，
+不得与用户 API 或公开接口混用。实际生效路由、权限及插件加载状态以运行镜像为准。
 
--   `php artisan hook:list` 命令存在（`app/Console/Commands/HookList.php`），
-    可用于在运行环境中列出已注册 Hook。
--   action 用 `$this->listen($hook, fn($payload) => ...)` 注册；filter 用
-    `$this->filter($hook, fn($value, ...$args) => ...)` 注册并返回处理后结果。
--   下方旧表格中的"候选/需验证"状态已作废，以本表为准。
-
-此前源码检索得到的候选 Hook：
-
-  -------------------------------------------------------------------------------------------
-  Hook                          预期用途                   状态
-  ----------------------------- -------------------------- ----------------------------------
-  `order.open.after`            订单完成后派发 Vox         候选，需在当前 commit 验证
-                                同步任务                   
-
-  `client.subscribe.servers`    合并 Vox VLESS 节点        优先候选，需验证参数和订阅处理器
-
-  `protocol.servers.filtered`   协议基类过滤后注入节点     次级候选，需验证
-
-  `traffic.reset.after`         套餐流量重置后的账本处理   候选，需验证
-
-  `user.register.after`         创建本地绑定占位记录       候选，需验证
-
-  `order.cancel.after`          订单取消后的权益补偿       候选，需验证
-
-  `server.users.get`            用户列表过滤               暂不建议使用
-  -------------------------------------------------------------------------------------------
-
-公开插件开发资料曾显示：
-
--   插件主类继承 `App\Services\Plugin\AbstractPlugin`。
--   `boot()` 中注册 `$this->filter(...)` 和 `$this->listen(...)`。
--   插件 Controller 可继承 `App\Http\Controllers\PluginController`。
--   插件可以注册 Artisan Command。
--   插件可注册计划任务。
-
-以上"公开插件开发资料"所述机制已在 `upstream/master` 源码中确认（
-`AbstractPlugin`、`HookManager`、`PluginManager`、`PluginController`、
-`InitializePlugins` 中间件均存在）。开发时仍需以部署镜像内的实际源码为准
-（`docker compose exec xboard cat ...`），因为 `compose` 分支不含源码。
+新能力必须先核对现有扩展点及失败行为，再编写插件实现。缺口处理遵循 2.5，
+不得因 Hook 缺失或参数不符而直接修改 Xboard 核心。
 
 ### 12.1 当前部署版本核验命令
 
 在 Xboard 仓库根目录执行：
 
 ``` bash
-git branch --show-current
 git rev-parse HEAD
-
-find app/Services/Plugin -maxdepth 2 -type f
-
-grep -R "client.subscribe.servers" -n app plugins
-grep -R "protocol.servers.filtered" -n app plugins
-grep -R "order.open.after" -n app
-grep -R "traffic.reset.after" -n app
-
-docker compose exec xboard php artisan hook:list
-docker compose exec xboard php artisan route:list
-docker compose exec xboard php artisan list
 docker compose config --services
+docker compose images xboard
+docker compose exec -T xboard php artisan list
+docker compose exec -T xboard php artisan route:list --path=provider-bridge
 ```
 
-必须检查实际订阅 Controller、各协议处理器、HookManager
-和插件加载器源码。
+先从 `artisan list` 确认目标版本是否提供 `hook:list`，存在时再执行；不能凭文档
+假设命令一定可用。另须记录运行容器的实际镜像 ID 与 RepoDigest，并只读核查镜像
+内订阅 Controller、协议处理器、HookManager 与插件加载器。不要在宿主部署目录中
+查找不存在的核心 `app/`，也不要将“读取源码”变成“挂载源码替换应用”。
 
 ------------------------------------------------------------------------
 
 ## 13. 管理后台功能规划
 
 ProviderBridge 管理页面建议包括：
+
+实施方式固定为插件菜单、CRUD 和必要的插件页面，复用当前管理员身份与权限。
+不修改原生管理端构建资源，也不要求用户建立第二套管理账号。原生用户列表的
+自建流量字段保持原义；包含上游消耗的总量与来源明细在插件账本中展示。
+
+当前菜单约束（2026-12-06）：套餐配置使用「套餐映射（一站式）」，余额查看使用「运营监控」。重复的「套餐资源映射」「上游余额」通用表格菜单及其专属 CRUD 配置、接口与控制器代码已移除，不再作为独立入口维护。共享的套餐映射模型与数据、地区授权、权益解析、订阅交付、账单查询、定时余额告警和 Webhook 处理继续保留；「流量监控」「Webhook 日志」表格菜单继续可用。
+
+流量监控扩展（2026-12-06）：菜单优先打开同源独立流量页，沿用管理端登录态；无菜单跳转适配时保留表格兼容入口。列表显示注册邮箱和 external_id，通过同一个输入框按邮箱或 external_id 模糊查询，每行提供「明细」。明细按所选用户提供与用户端相同口径的套餐摘要、7／30／90 天单一趋势和每日计费记录，复用只读汇总服务，不能冒用用户登录态、调用上游或改写账本。所有指定用户的列表与明细数据接口必须验证管理员权限；管理端列表继续保留来源分账。无快照不补造记录，已删除用户保留账本且不提供明细。
 
 1.  **供应商设置**
     -   Vox API Base URL
@@ -904,120 +845,28 @@ ProviderBridge 管理页面建议包括：
 
 ## 15. 开发阶段与交付计划
 
-### 阶段 0：锁定运行环境和源码版本
+具体任务与验收细节统一维护在 [plan.md](plan.md)，本文仅保留阶段目标，
+不再并列维护两套编号不同的计划。现有插件代码按实际能力复核，不从零重建骨架。
 
-交付：
+| 阶段 | 目标与交付 | 当前状态 |
+|---|---|---|
+| 0：固定基线与契约 | 发行镜像 digest、管理资源、插件及用户端版本；Hook、身份、额度与账期契约 | 四份 Compose 已固定当前运行镜像 digest；配套资源及发布 commit 仍待最终记录 |
+| 1：跑通原生用户端 | EZ-Theme 开发构建、原生 API 接入、错误处理与约定原生功能回归 | 本地安装、两次一致构建、公共页面和代理通过；登录后业务待验收 |
+| 2：权益与聚合查询 | 能力、概览、节点、统一流量 API；明确无权益及异常状态 | 能力发现、节点与统一流量已接入并完成隔离回归；真实登录业务验收待完成 |
+| 3：交付与额度闭环 | VLESS、WG/AWG、账期、双侧限制、续费恢复、Webhook 与补偿 | 共享额度、双侧授权、乱序保护、停用保护和补偿扫描已落地；完整真实业务闭环待验证 |
+| 4：用户与管理体验 | EZ-Theme 页面整合，插件管理端映射、监控、重试及对账 | 映射只读节点组、三块运营监控、邮箱/external_id 流量查询、明细及工具栏补偿已实现 |
+| 5：回归与发布 | 双模式、客户端导入及使用、配套版本、备份和回滚 | 隔离后端及用户端回归通过；配套发布、备份和真实客户端验收待完成 |
 
--   Xboard `compose` 分支 commit SHA。
--   Docker Compose 服务列表。
--   MySQL 正常连接。
--   Redis 正常连接。
--   `php artisan hook:list` 输出。
--   `php artisan route:list` 输出。
-
-验收：环境可重复启动，数据库和配置已备份。
-
-### 阶段 1：Plugin 最小骨架
-
-实现：
-
--   插件发现和加载。
--   `Plugin.php` 和 `config.json`。
--   一个受认证保护的测试 API。
--   插件 Artisan 命令。
--   插件 `database/migrations`（安装时自动运行）。
--   第一批 `ext_` 表。
-
-验收：插件可启用、路由可访问、迁移幂等，Xboard 核心功能不受影响。
-
-### 阶段 2：Vox API 基础接入
-
-实现：
-
--   API 鉴权。
--   连接测试。
--   地区同步。
--   用户创建、查询、更新、暂停、恢复。
--   统一 DTO 和错误处理。
-
-验收：测试环境可成功完成地区查询和测试用户生命周期。
-
-### 阶段 3：用户绑定和订单同步
-
-实现：
-
--   Xboard 用户与 Vox 用户映射。
--   订单完成 Hook。
--   异步队列任务。
--   幂等处理。
--   退款、取消、过期和套餐变更补偿。
-
-验收：重复触发同一订单任务不会重复创建用户或重复发放权益。
-
-### 阶段 4：套餐资源映射
-
-实现：
-
--   套餐授权配置。
--   地区和协议授权。
--   自有节点组关联。
--   用户权益检查服务。
-
-验收：不同套餐只获得被授权的资源。
-
-### 阶段 5：VLESS 订阅适配
-
-实现前必须先完成源码核验：
-
--   Hook 存在性和签名。
--   订阅数据结构。
--   VLESS Reality DTO 字段。
--   目标客户端输出格式。
-
-验收：
-
--   有 Vox 权益的用户能看到授权 Vox VLESS 节点。
--   无 Vox 权益的用户看不到 Vox 节点。
--   Vox API 暂时失败不影响自有节点订阅。
--   不产生虚假的 Xboard Server 记录。
-
-### 阶段 6：WG / AWG 配置和设备管理
-
-验收：
-
--   仅有权益的用户可以获取配置。
--   配置不会被缓存。
--   私钥不写入日志。
--   第六台设备被上游正确限制或拒绝。
--   设备重置行为与 Vox API 一致。
-
-### 阶段 7：统一流量账本
-
-验收：
-
--   自有节点和 Vox 流量都正确计入 Xboard 账期。
--   处理 Vox UTC 月初重置。
--   处理 Xboard 账期与 UTC 月份不一致。
--   流量达到上限时两类资源均受限制。
--   API 延迟和采样遗漏有安全余量和补偿。
--   不发生月初无条件恢复已过期用户的情况。
-
-### 阶段 8：Webhook、余额和运营监控
-
-验收：
-
--   HMAC 验签通过/失败测试。
--   重复事件只处理一次。
--   乱序事件不会错误覆盖当前状态。
--   余额告警有效。
--   同步失败可重试。
--   MySQL 补偿任务能发现遗漏状态。
+功能测试使用隔离数据库、Mock 和受控测试账号；需要新增隔离环境时，按发行
+镜像加插件挂载建设，不恢复旧的整套核心源码挂载方案。本次未创建 `7002` 环境。
 
 ------------------------------------------------------------------------
 
 ## 16. 第一版验收标准（总表）
 
--   [ ] Xboard Compose 环境固定并记录 commit SHA。
+-   [ ] Xboard 运行镜像 digest、配套管理端资源及部署仓库 commit 均已记录并固定。
+-   [x] EZ-Theme 本机依赖安装、锁文件重装、两次一致生产构建及公共页面/API 代理验证通过。
+-   [ ] EZ-Theme 登录后原生业务、完整接口兼容与目标部署格式验收通过。
 -   [ ] MySQL 8.4 环境完成兼容性测试。
 -   [ ] ProviderBridge Plugin 能正常加载。
 -   [ ] 插件路由和权限检查正常。
@@ -1042,33 +891,47 @@ ProviderBridge 管理页面建议包括：
 -   [ ] 中途停用完成远端权益处理、队列收敛和对账；重新启用不重复授权。
 -   [ ] 公共契约与 DTO 不引用 Vox 专有类型；缺失能力可被后端与 UI 正确识别。
 -   [ ] 替代适配器可通过注册接入且无需修改核心业务；多实例数据与任务互相隔离。
--   [ ] 核心改动清单经过核对，无 Provider 业务之外的顺带重构或接口语义变化。
+-   [ ] Xboard 核心和原生管理端构建产物无定制补丁；新增功能仅在插件和 EZ-Theme 仓库内实现。
 
 ------------------------------------------------------------------------
 
 ## 17. 当前项目状态与下一步
 
-当前已知：
+截至 2026-12-03，本地已知状态：
 
--   用户已选择 `cedar2025/Xboard`，部署用 `compose` 分支（纯部署配置）。
--   使用普通 Linux VPS + Docker Compose；本地开发用 Docker Compose。
--   已部署 MySQL，并已解决 Redis 连接问题。
--   Xboard 已进入可运行状态。
--   当前工作目录仍是部署分支；开发路线已调整为基于源码定制，Provider 保持
-    可选（见 2.2、2.3），源码环境与构建流程尚待建立。
--   插件机制与 7 个关键 Hook 已在 `upstream/master` 源码中核验确认
-    （见 12.0）。
--   已有 ProviderBridge 及管理端菜单适配代码；不再以“尚未开始实现”作为现状。
-    现有代码不代表源码整合、双模式兼容或全部业务验收已经完成。
+-   Xboard 工作目录为部署与插件仓库，当前分支 `feature/provider-bridge`，
+    本次整理开始时 HEAD 为 `ef8f658f628b4894194350cc41081daf17aaf32e`。
+    根目录及示例 Compose 已把 Xboard 镜像固定为
+    `ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f`，
+    不再使用 `latest`；升级时须显式更新 digest 并重新验收，不能把仓库 HEAD 当作应用核心版本。
+-   现有本地 Xboard 后端为 `7001`，已完成首页和公共配置只读连通性检查。
+    ProviderBridge 未登录测试入口返回 403；这只能证明未登录访问被拦截。
+-   插件源码、迁移、队列任务、管理菜单/CRUD 及插件页面已经存在；当前注册与
+    路由代码证据见 12.0，不代表真实授权、共享额度或业务流程已经验收。
+-   EZ-Theme 位于同级 `../EZ-Theme`，上游起点为
+    `6e24d2f49493f9e04903f843868a3429f6067983`。沿用本机 Node `25.6.0`、npm
+    `11.8.0`；锁文件重装与两次构建通过，98 个产物文件路径及 SHA-256 一致。
+-   用户端开发端口 `8080`、生产预览端口 `8081`，经同源 `/api/v1` 代理到
+    `7001`；首页和登录页浏览器加载、公共配置代理及插件未登录拦截通过。
+    这些结果不包含登录、订单、支付、客户端连接或 Vox 授权验收。
+-   已增加 [用户端 Compose 扩展](compose.frontend.yaml)，复用现有项目网络。
+    EZ-Theme 在 `linux/x64` 容器内构建通过，Nginx 入口为 `127.0.0.1:8082`；
+    静态页面、公共 API、管理端资源和拒绝响应转发通过。尚未进行生产域名及
+    HTTPS 切流，也不代表完整业务、合法订阅或独立 Linux VPS 部署已经验收。
+-   用户端依赖仍有审计风险和 Sass/资源体积告警；具体计数与复现方式见
+    [用户端开发说明](../EZ-Theme/README.development.md)。本地可构建不等于具备生产发布条件。
+-   旧源码基线未建立工作树，也未创建对应容器；本次删除其配置和操作步骤。
+    不保留创建 `baseline/source-*` 工作树、挂载 `/www` 核心源码或构建定制核心镜像的要求。
 
 ### 下一步必须先做
 
 1.  保全当前部署目录、数据和未提交代码，记录运行版本与已完成能力。
-2.  核验后端、用户端和管理端源码来源及版本匹配关系，在隔离目录建立可构建的
-    源码环境，固定依赖与镜像版本。
+2.  固定发行镜像及配套管理端资源，核验插件扩展、认证、迁移和运行时接口；
+    不再查找管理端工程作为开发前置条件，不建立核心源码工作树。
 3.  列出当前已启用的原生功能清单，先建立未安装 Provider 的运行与验收基线。
 4.  核查现有 ProviderBridge 的启停、任务、账本和耦合点，按 2.3 补齐可选边界。
-5.  在保留原功能的前提下逐步整合页面、接口与共享额度，并执行双模式验收。
+5.  在 EZ-Theme 内整合原生 API 和插件聚合数据，通过插件完善运营功能与共享
+    额度控制，并执行双模式验收；部署与测试说明见 [development/README.md](development/README.md)。
 
 **不得在未经容器内源码复核的情况下，直接假定 Hook 名称、参数或订阅
 DTO 结构。**
@@ -1089,11 +952,11 @@ DTO 结构。**
 3.  不得虚构 Xboard Hook、类、方法、数据库字段、环境变量或 Vox API
     参数。
 4.  对 Vox API 请求和响应，以最新官方文档为准。
-5.  基于源码增量定制，保持 Provider 可选；可复用插件机制，但不以“零核心改动”
-    强制新增独立页面、重复认证或运行时菜单补丁。
-6.  核心修改须说明影响范围并保持模块边界；不得把 Vox 类、配置或扩展表变成
-    原生业务的必需依赖，遵循 2.5 的最小改动顺序与记录要求，必须执行纯自建与
-    Provider 模式回归。
+5.  后端与原生管理端仅按插件路线扩展；源码开发限定于 ProviderBridge 及
+    EZ-Theme。读取核心源码用于核验不代表允许修改、挂载或重新发布核心。
+6.  不修改核心业务、原生表结构或原生管理端构建资源；扩展缺口按 2.5 记录并
+    处理。不得把 Vox 类、配置或扩展表变成原生业务的必需依赖，必须执行纯自建
+    与 Provider 模式回归。
 7.  所有数据库变更必须提供可重复执行的迁移和回滚/恢复策略。
 8.  所有外部 API 调用必须考虑幂等、超时、限流、重试和日志脱敏。
 9.  所有敏感配置必须避免进入日志、前端和 Git。
@@ -1105,7 +968,14 @@ DTO 结构。**
 
 ## 19. 参考资料
 
-开发时应重新打开并核对：
+本地规范与证据：
+
+-   [分阶段实施方案](plan.md)：路线已确定，阶段任务及验收细节。
+-   [插件与用户端开发说明](development/README.md)：当前目录职责、验证与清理范围。
+-   [历史前端源码核查](development/FRONTEND_SOURCE_AUDIT.md)：固定版本的资源形态证据，不是当前远程状态保证。
+-   [EZ-Theme 开发与实际验收记录](../EZ-Theme/README.development.md)：独立用户端仓库中的环境配置与已知问题。
+
+上游资料仅作实现时重新核对的入口：
 
 -   Xboard 仓库：<https://github.com/cedar2025/Xboard>
 -   Xboard Compose 部署文档：以仓库当前 `compose` 分支文档为准。

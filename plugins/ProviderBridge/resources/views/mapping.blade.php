@@ -77,7 +77,7 @@
     <h1>套餐资源映射</h1>
     <span id="authState" class="badge">未登录</span>
     <button id="logout" class="ghost hidden" type="button">退出</button>
-    <p>为 Xboard 套餐配置自建节点组、Vox 地区 / 协议 / 设备上限。自建节点组会写入套餐的权限组，下单时生效。</p>
+    <p>查看套餐自建节点组，配置 Vox 地区、协议及配置领取槽位。自建节点组请在套餐设置中修改。</p>
   </header>
 
   <div class="tip">
@@ -105,8 +105,8 @@
           <select id="plan" required><option value="">请选择套餐…</option></select>
         </label>
         <p class="muted" id="planGroup"></p>
-        <label>自建节点组 <span>（写入套餐权限组，决定自有节点，下单时生效）</span>
-          <select id="nodeGroup"><option value="">不设置（清除）</option></select>
+        <label>自建节点组 <span>（只读，跟随套餐权限组）</span>
+          <input type="text" id="nodeGroup" value="请选择套餐" readonly>
         </label>
       </div>
 
@@ -123,8 +123,12 @@
       </div>
 
       <div class="card row">
-        <label>设备上限（1-5）<input type="number" id="maxDevices" min="1" max="5" value="5"></label>
-        <label class="check"><input type="checkbox" id="enabled" checked> 启用该映射</label>
+        <label>Vox 配置设备槽位（1-5）<input type="number" id="maxDevices" min="1" max="5" value="5"><span>仅限制 WireGuard / AmneziaWG 配置领取，与套餐设备限制独立；不限制 VLESS 订阅的物理设备数量。</span></label>
+      </div>
+
+      <div class="card">
+        <label class="check"><input type="checkbox" id="enabled" checked> 启用该套餐的 Vox 权益</label>
+        <p class="muted">关闭后不再提供该套餐的 Vox 节点与配置，自建节点不受影响；已有上游账户将在后续权益对账中暂停。</p>
       </div>
 
       <div id="result" class="result"></div>
@@ -217,7 +221,6 @@ async function load() {
     const body = await api('/mapping/bootstrap');
     data = body.data || body;
     renderPlans();
-    renderGroups();
     renderLocations();
     renderProtocols();
     prefill();
@@ -240,17 +243,6 @@ function renderPlans() {
 function groupName(gid) {
   const g = (data.groups || []).find(x => Number(x.id) === Number(gid));
   return g ? (g.name + '（组 ' + g.id + '）') : (gid ? '组 ' + gid : '未设置');
-}
-
-function renderGroups() {
-  const sel = $('nodeGroup');
-  sel.innerHTML = '<option value="">不设置（清除）</option>';
-  (data.groups || []).forEach(g => {
-    const o = document.createElement('option');
-    o.value = g.id;
-    o.textContent = g.name + '（组 ' + g.id + '）';
-    sel.appendChild(o);
-  });
 }
 
 function renderLocations() {
@@ -297,7 +289,7 @@ function prefill() {
   $('planGroup').textContent = plan ? ('该套餐自建节点组：' + groupName(plan.group_id)) : '';
 
   const m = data.mappings ? data.mappings[pid] : null;
-  $('nodeGroup').value = plan ? String(plan.group_id ?? '') : '';
+  $('nodeGroup').value = plan ? groupName(plan.group_id) : '请选择套餐';
   $('maxDevices').value = (m && m.max_devices) || 5;
   $('enabled').checked = m ? !!m.enabled : true;
 
@@ -332,7 +324,6 @@ async function doSave(e) {
 
   const payload = {
     plan_id: planId,
-    group_id: Number($('nodeGroup').value) || null,
     locations: locations,
     protocols: protocols,
     max_devices: Number($('maxDevices').value) || 5,
@@ -342,8 +333,6 @@ async function doSave(e) {
   setStatus('保存中…');
   try {
     await api('/mapping/save', { method: 'POST', body: payload });
-    const plan = (data.plans || []).find(p => Number(p.id) === planId);
-    if (plan) { plan.group_id = payload.group_id; $('planGroup').textContent = '该套餐自建节点组：' + groupName(payload.group_id); }
     // 同步本地映射缓存，切走再切回也能看到刚保存的结果
     if (!data.mappings) data.mappings = {};
     data.mappings[planId] = { locations: locations, protocols: protocols, max_devices: payload.max_devices, enabled: payload.enabled };

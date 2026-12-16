@@ -27,6 +27,10 @@ class CheckVoxBilling implements ShouldQueue
 
     public function handle(BillingMonitor $monitor): void
     {
+        if (!\Plugin\ProviderBridge\Services\PluginState::canRunBusinessJob()) {
+            return;
+        }
+
         $monitor->check();
     }
 

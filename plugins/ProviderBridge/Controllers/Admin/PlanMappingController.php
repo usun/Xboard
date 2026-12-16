@@ -23,7 +23,6 @@ class PlanMappingController extends PluginController
                 ->map(fn ($m) => [
                     'id' => $m->id,
                     'plan_id' => $m->plan_id,
-                    'node_group' => $m->node_group,
                     'locations' => $m->locations,
                     'protocols' => $m->protocols,
                     'max_devices' => $m->max_devices,
@@ -141,7 +140,6 @@ class PlanMappingController extends PluginController
             'locations.*' => ['required', 'string', 'max:64'],
             'protocols' => ['required', 'array', 'min:1'],
             'protocols.*' => ['required', Rule::in(self::VALID_PROTOCOLS)],
-            'node_group' => ['nullable', 'string', 'max:64'],
             'max_devices' => ['nullable', 'integer', 'min:1', 'max:5'],
             'enabled' => ['nullable', 'boolean'],
         ]) + ['max_devices' => 5, 'enabled' => true];

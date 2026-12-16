@@ -34,6 +34,10 @@ class SyncTraffic implements ShouldQueue
 
     public function handle(TrafficManager $manager): void
     {
+        if (!\Plugin\ProviderBridge\Services\PluginState::canRunBusinessJob()) {
+            return;
+        }
+
         $user = User::query()->find($this->xboardUserId);
 
         if (!$user) {

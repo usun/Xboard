@@ -74,7 +74,36 @@
   .metric.warn { border-color: #fde68a; background: #fffbeb; }
   .metric.bad { border-color: #fecaca; background: #fef2f2; }
 
-  /* 表格 */
+  /* 账户模式与计费信息 */
+  .monitor-grid { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:20px; }
+  .monitor-grid .card { margin-bottom:0; }
+  .section-caption { color:var(--muted); font-size:13px; margin:-4px 0 20px; }
+  .mode-banner { display:flex; align-items:center; gap:14px; margin-bottom:20px; padding-bottom:20px; border-bottom:1px solid var(--border); }
+  .mode-icon { display:grid; place-items:center; width:48px; height:48px; border-radius:12px; background:#e8f4f0; color:#146650; font-size:22px; }
+  .mode-title { font-size:22px; font-weight:650; letter-spacing:-.5px; }
+  .mode-copy { color:var(--muted); font-size:13px; margin-top:3px; }
+  .detail-list { display:grid; gap:0; margin:0; }
+  .detail-row { display:flex; justify-content:space-between; gap:20px; padding:12px 0; border-bottom:1px solid #eef0f3; }
+  .detail-row:last-child { border-bottom:0; }
+  .detail-row dt { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+  .detail-row dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; min-width:0; }
+  .trial-heading { font-size:14px; margin:24px 0 6px; }
+  .trial-key { display:block; font-size:11px; color:#8a939f; }
+  .card { border-radius:14px; padding:24px; }
+  .card h2 { font-size:16px; margin-bottom:18px; }
+  #billing { grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; }
+  #billing .metric { border:0; border-left:1px solid var(--border); border-radius:0; padding:16px 20px; }
+  #billing .metric:first-child { border-left:0; }
+  #billing .metric .v { font-size:25px; letter-spacing:-.6px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  @media(max-width:760px) {
+    .monitor-grid { grid-template-columns:minmax(0,1fr); }
+    .card { padding:18px; }
+    #billing { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #billing .metric { padding:14px 12px; }
+    #billing .metric:nth-child(odd) { border-left:0; }
+    #billing .metric .v { font-size:21px; }
+  }
+  /* 通用状态 */
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -95,7 +124,7 @@
     <h1>运营监控</h1>
     <span id="authState" class="badge">未登录</span>
     <button id="logout" class="ghost hidden" type="button">退出</button>
-    <p>上游余额与成本、共享流量账本（每个用户最近一条快照）、Vox Webhook 事件日志。数据来自 Vox Partner API 与本地账本，不包含任何密钥。</p>
+    <p>查看上游余额与成本、计费状态及账户信息。</p>
   </header>
 
   <div class="tip">
@@ -114,6 +143,8 @@
   <div id="mainPanel" class="hidden">
     <div class="toolbar">
       <button id="refreshBtn" type="button">刷新</button>
+      <button id="reconcileBtn" class="ghost" type="button">立即对账</button>
+      <button id="retryWebhooksBtn" class="ghost" type="button">重试失败 Webhook</button>
       <span id="status" class="status muted"></span>
       <span id="updatedAt" class="muted"></span>
     </div>
@@ -127,50 +158,19 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>共享流量账本 <span class="muted">（每个用户最近一条快照）</span></h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>用户</th>
-              <th>external_id</th>
-              <th class="num">配额</th>
-              <th class="num">自有</th>
-              <th class="num">Vox</th>
-              <th class="num">Vox 月</th>
-              <th class="num">剩余</th>
-              <th class="num">上游限额</th>
-              <th>动作</th>
-              <th>账期</th>
-              <th>采样时间</th>
-            </tr>
-          </thead>
-          <tbody id="trafficBody"><tr><td colspan="11" class="empty">加载中…</td></tr></tbody>
-        </table>
-      </div>
+    <div class="monitor-grid">
+      <section class="card" aria-labelledby="modeHeading">
+        <h2 id="modeHeading">账户模式与额度</h2>
+        <p class="section-caption">显示当前上游账户的模式、开通状态及演示额度。</p>
+        <div id="accountMode"><div class="empty">加载中…</div></div>
+      </section>
+      <section class="card" aria-labelledby="billingHeading">
+        <h2 id="billingHeading">计费与接口信息</h2>
+        <p class="section-caption">计费规则、余额保障及最近记录的 API 版本。</p>
+        <div id="billingDetails"><div class="empty">加载中…</div></div>
+      </section>
     </div>
 
-    <div class="card">
-      <h2>Webhook 事件日志</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th class="num">#</th>
-              <th>事件 ID</th>
-              <th>事件类型</th>
-              <th>状态</th>
-              <th class="num">尝试</th>
-              <th>错误码</th>
-              <th>接收时间</th>
-              <th>处理时间</th>
-            </tr>
-          </thead>
-          <tbody id="webhooksBody"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
-        </table>
-      </div>
-    </div>
   </div>
 </div>
 
@@ -266,7 +266,7 @@ function fmtBytes(b) {
 function fmtMoney(cents, currency) {
   if (cents === null || cents === undefined) return '—';
   const n = Number(cents);
-  return (currency || 'USD') + ' ' + (n / 100).toFixed(2);
+  return esc(currency || 'USD') + ' ' + (n / 100).toFixed(2);
 }
 
 function esc(s) {
@@ -288,17 +288,10 @@ function renderBilling(b) {
   const [lvLabel, lvClass] = LEVELS[b.level] || ['未知', 'muted'];
 
   const metrics = [];
-  metrics.push({ k: '余额状态', v: '<span class="tag ' + lvClass + '">' + lvLabel + '</span>', cls: b.level !== 'ok' ? (b.level === 'exhausted' ? 'bad' : 'warn') : '' });
   metrics.push({ k: '可用余额', v: fmtMoney(b.available_cents, b.currency) });
   metrics.push({ k: '账户余额', v: fmtMoney(b.balance_cents, b.currency) });
   metrics.push({ k: '日成本', v: fmtMoney(b.daily_cost_cents, b.currency) });
   metrics.push({ k: '剩余天数', v: b.days_left === null || b.days_left === undefined ? '—' : (b.days_left + ' 天') });
-  metrics.push({ k: '活跃账户', v: b.active_accounts ?? '—' });
-  metrics.push({ k: '计费模式', v: b.billing_mode || '—' });
-  metrics.push({ k: '演示模式', v: b.demo ? '是' : '否' });
-  if (b.suspended_for_balance) {
-    metrics.push({ k: '余额暂停', v: '是', cls: 'bad' });
-  }
 
   const box = $('billing');
   box.innerHTML = '';
@@ -308,75 +301,35 @@ function renderBilling(b) {
     d.innerHTML = '<div class="k">' + esc(m.k) + '</div><div class="v">' + m.v + '</div>';
     box.appendChild(d);
   });
+  const rows = entries => '<dl class="detail-list">' + entries.map(([key, value]) => '<div class="detail-row"><dt>' + esc(key) + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>';
+  const mode = b.demo === true ? '演示模式' : b.demo === false ? '正式模式' : '模式待确认';
+  const copy = b.demo === true ? '使用演示余额，额度与用量以上游返回为准。' : b.demo === false ? '使用正式账户余额及上游计费规则。' : '上游未返回模式标识，请刷新或确认账户状态。';
+  $('accountMode').innerHTML = '<div class="mode-banner"><span class="mode-icon" aria-hidden="true">' + (b.demo === true ? '◷' : '◈') + '</span><div><div class="mode-title">' + mode + '</div><div class="mode-copy">' + copy + '</div></div></div>'
+    + rows([['开通状态', b.can_activate == null ? '未知' : '<span class="tag ' + (b.can_activate ? 'ok' : 'warn') + '">' + (b.can_activate ? '允许开通' : '开通受限') + '</span>'], ['活跃账户', esc(b.active_accounts ?? '—')], ['余额状态', '<span class="tag ' + lvClass + '">' + lvLabel + '</span>'], ['因余额暂停', b.suspended_for_balance == null ? '未知' : b.suspended_for_balance ? '是' : '否']])
+    + (b.demo === true || Object.keys(b.trial || {}).length ? '<h3 class="trial-heading">演示额度与用量</h3>' + renderTrial(b.trial || {}) : '');
+  $('billingDetails').innerHTML = rows([
+    ['计费模式', esc(({credit:'预付余额', free:'免费'})[b.billing_mode] || b.billing_mode || '—')],
+    ['计费周期', esc(b.billing_interval === 'continuous' ? '连续计费' : b.billing_interval || '—')],
+    ['已扣费至（UTC）', esc(b.charged_through || '—')], ['透支额度', fmtMoney(b.overdraft_cents, b.currency)],
+    ['最近充值', fmtMoney(b.last_topup_cents, b.currency)], ['API 版本', esc(b.api_version || '尚未记录')],
+    ['版本记录时间', esc(b.api_version_checked_at || '—')]
+  ]);
 }
 
-/* ---------- 流量账本 ---------- */
-
-const ACTIONS = {
-  noop: ['无操作', 'muted'],
-  limit_updated: ['已更新限额', 'info'],
-  suspended_exhausted: ['已暂停·耗尽', 'err'],
-  exhausted: ['已耗尽', 'err']
-};
-
-function renderTraffic(items) {
-  const tbody = $('trafficBody');
-  tbody.innerHTML = '';
-  if (!items || !items.length) {
-    tbody.innerHTML = '<tr><td colspan="11" class="empty">暂无共享流量快照</td></tr>';
-    return;
+function renderTrial(trial) {
+  const labels = {devices_per_user:'每用户设备数', used_bytes:'已用流量', limit_bytes:'流量额度', traffic:'流量', accounts:'账户', max_accounts:'账户上限', accounts_created:'累计创建账户数', active_accounts:'活跃账户数'};
+  const entries = [];
+  function walk(value, parts) {
+    Object.entries(value).forEach(([key, item]) => {
+      const next = [...parts, key];
+      if (item && typeof item === 'object') { walk(item, next); return; }
+      const label = next.map(part => labels[part] || part).join(' / ');
+      const formatted = item == null ? '未返回' : typeof item === 'boolean' ? (item ? '是' : '否') : key.endsWith('_bytes') ? fmtBytes(item) : esc(item);
+      entries.push('<div class="detail-row"><dt>' + esc(label) + '<span class="trial-key">' + esc(next.join('.')) + '</span></dt><dd>' + formatted + '</dd></div>');
+    });
   }
-  items.forEach(r => {
-    const tr = document.createElement('tr');
-    const [aLabel, aClass] = ACTIONS[r.action] || [r.action || '—', 'muted'];
-    const cycle = (r.cycle_started_at || '—') + ' ~ ' + (r.cycle_ends_at || '—');
-    tr.innerHTML =
-      '<td>#' + esc(r.xboard_user_id) + '</td>' +
-      '<td>' + esc(r.external_id) + '</td>' +
-      '<td class="num">' + fmtBytes(r.quota_bytes) + '</td>' +
-      '<td class="num">' + fmtBytes(r.self_used_bytes) + '</td>' +
-      '<td class="num">' + fmtBytes(r.vox_used_bytes) + '</td>' +
-      '<td class="num">' + fmtBytes(r.vox_month_used_bytes) + '</td>' +
-      '<td class="num">' + fmtBytes(r.remaining_bytes) + '</td>' +
-      '<td class="num">' + (r.vox_traffic_limit_gb === null || r.vox_traffic_limit_gb === undefined ? '—' : (Number(r.vox_traffic_limit_gb).toFixed(1) + ' GB')) + '</td>' +
-      '<td><span class="tag ' + aClass + '">' + esc(aLabel) + '</span></td>' +
-      '<td>' + esc(cycle) + '</td>' +
-      '<td>' + esc(r.sampled_at) + '</td>';
-    tbody.appendChild(tr);
-  });
-}
-
-/* ---------- Webhook ---------- */
-
-const HOOK_STATUS = {
-  pending: ['待处理', 'muted'],
-  processing: ['处理中', 'info'],
-  processed: ['已处理', 'ok'],
-  ignored: ['已忽略', 'warn'],
-  failed: ['失败', 'err']
-};
-
-function renderWebhooks(items) {
-  const tbody = $('webhooksBody');
-  tbody.innerHTML = '';
-  if (!items || !items.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty">暂无 Webhook 事件</td></tr>';
-    return;
-  }
-  items.forEach(r => {
-    const tr = document.createElement('tr');
-    const [sLabel, sClass] = HOOK_STATUS[r.status] || [r.status || '—', 'muted'];
-    tr.innerHTML =
-      '<td class="num">' + esc(r.id) + '</td>' +
-      '<td>' + esc(r.event_id) + '</td>' +
-      '<td>' + esc(r.event_type) + '</td>' +
-      '<td><span class="tag ' + sClass + '">' + esc(sLabel) + '</span></td>' +
-      '<td class="num">' + esc(r.attempts) + '</td>' +
-      '<td>' + esc(r.error_code) + '</td>' +
-      '<td>' + esc(r.received_at) + '</td>' +
-      '<td>' + esc(r.processed_at) + '</td>';
-    tbody.appendChild(tr);
-  });
+  walk(trial, []);
+  return entries.length ? '<dl class="detail-list">' + entries.join('') + '</dl>' : '<p class="muted">上游暂未返回演示额度与用量。</p>';
 }
 
 /* ---------- 加载 ---------- */
@@ -384,47 +337,21 @@ function renderWebhooks(items) {
 async function load() {
   setStatus('加载中…');
   try {
-    const [billingRes, trafficRes, webhooksRes] = await Promise.all([
-      api('/billing').catch(e => ({ __err: e })),
-      api('/traffic?limit=100').catch(e => ({ __err: e })),
-      api('/webhooks?limit=100').catch(e => ({ __err: e }))
-    ]);
-
-    const billing = billingRes.__err ? null : (billingRes.data || billingRes);
-    const traffic = trafficRes.__err ? null : (trafficRes.data || trafficRes);
-    const webhooks = webhooksRes.__err ? null : (webhooksRes.data || webhooksRes);
-
-    const errs = [billingRes, trafficRes, webhooksRes]
-      .filter(r => r && r.__err)
-      .map(r => r.__err.message);
-
-    if (billingRes.__err) renderBillingError(billingRes.__err);
-    else renderBilling(billing);
-
-    if (trafficRes.__err) renderSectionError('trafficBody', 11, trafficRes.__err);
-    else renderTraffic(traffic && traffic.items);
-
-    if (webhooksRes.__err) renderSectionError('webhooksBody', 8, webhooksRes.__err);
-    else renderWebhooks(webhooks && webhooks.items);
-
-    if (errs.length) {
-      setStatus('部分数据加载失败：' + errs.join('；'), true);
-    } else {
-      const now = new Date();
-      $('updatedAt').textContent = '更新于 ' + now.toLocaleTimeString();
-      setStatus('已加载');
-    }
+    const billingRes = await api('/billing');
+    renderBilling(billingRes.data || billingRes);
+    $('updatedAt').textContent = '更新于 ' + new Date().toLocaleTimeString();
+    setStatus('已加载');
   } catch (e) {
+    renderBillingError(e);
     setStatus('加载失败：' + e.message, true);
   }
 }
 
 function renderBillingError(e) {
   $('billing').innerHTML = '<div class="empty">余额加载失败：' + esc(e.message) + '</div>';
-}
-
-function renderSectionError(tbodyId, cols, e) {
-  $(tbodyId).innerHTML = '<tr><td colspan="' + cols + '" class="empty">加载失败：' + esc(e.message) + '</td></tr>';
+  $('accountMode').innerHTML = '<p class="muted">账户模式暂不可用，请刷新重试。</p>';
+  $('billingDetails').innerHTML = '<p class="muted">计费信息暂不可用，请刷新重试。</p>';
+  $('updatedAt').textContent = '';
 }
 
 /* ---------- 事件 ---------- */
@@ -451,6 +378,20 @@ async function doLogin(e) {
 $('loginForm').addEventListener('submit', doLogin);
 $('refreshBtn').addEventListener('click', load);
 $('logout').addEventListener('click', () => { token = null; localStorage.removeItem(TOKEN_KEY); showLogin(); });
+
+async function runOperation(path, label) {
+  setStatus(label + '中…');
+  try {
+    const res = await api(path, { method: 'POST' });
+    const message = (res && res.data && res.data.message) || (label + '已完成');
+    setStatus(message, false, true);
+  } catch (e) {
+    setStatus(label + '失败：' + e.message, true);
+  }
+}
+
+$('reconcileBtn').addEventListener('click', () => runOperation('/reconcile-entitlements', '权益对账'));
+$('retryWebhooksBtn').addEventListener('click', () => runOperation('/webhooks/retry', 'Webhook 重试'));
 
 window.addEventListener('error', e => { setStatus('页面脚本错误：' + (e.message || '未知错误'), true); });
 

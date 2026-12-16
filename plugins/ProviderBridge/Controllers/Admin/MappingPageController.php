@@ -20,7 +20,7 @@ use Plugin\ProviderBridge\Services\ProviderService;
  * - syncLocations(): 页面内触发 Vox 地区同步
  *
  * 说明：Xboard 原生“自建节点”由套餐的 group_id 决定，本页只展示、不改动；
- * node_group 字段仅作记录用途。
+ * 自建节点组仅通过套餐 group_id 关联读取，不在映射表中重复保存。
  */
 class MappingPageController extends PluginController
 {
@@ -70,7 +70,6 @@ class MappingPageController extends PluginController
             ->get()
             ->keyBy('plan_id')
             ->map(fn (ExtPlanMapping $m) => [
-                'node_group' => $m->node_group,
                 'locations' => (array) $m->locations,
                 'protocols' => (array) $m->protocols,
                 'max_devices' => (int) $m->max_devices,
@@ -89,8 +88,6 @@ class MappingPageController extends PluginController
     {
         $data = $request->validate([
             'plan_id' => ['required', 'integer', 'min:1'],
-            'group_id' => ['nullable', 'integer', 'min:1'],
-            'node_group' => ['nullable', 'string', 'max:64'],
             'locations' => ['required', 'array', 'min:1'],
             'locations.*' => ['string'],
             'protocols' => ['required', 'array', 'min:1'],
@@ -106,21 +103,9 @@ class MappingPageController extends PluginController
             return $this->fail([422, '套餐不存在']);
         }
 
-        $group = null;
-        if (!empty($data['group_id'])) {
-            $group = ServerGroup::query()->find((int) $data['group_id']);
-            if (!$group) {
-                return $this->fail([422, '自建节点组不存在']);
-            }
-        }
-
-        // 生效：把所选节点组写入套餐权限组，下单时复制到 user.group_id，决定自有节点
-        $plan->forceFill(['group_id' => $group ? $group->id : null])->save();
-
         $payload = [
             'provider_id' => $providerId,
             'plan_id' => (int) $data['plan_id'],
-            'node_group' => $group ? $group->name : ($data['node_group'] ?? null),
             'locations' => array_values(array_unique($data['locations'])),
             'protocols' => array_values(array_unique($data['protocols'])),
             'max_devices' => (int) ($data['max_devices'] ?? 5),
