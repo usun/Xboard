@@ -899,7 +899,7 @@ ProviderBridge 管理页面建议包括：
 
 截至 2026-12-03，本地已知状态：
 
--   Xboard 工作目录为部署与插件仓库，当前分支 `feature/provider-bridge`，
+-   Xboard 工作目录为部署与插件仓库，当前分支 `provider-bridge`，
     本次整理开始时 HEAD 为 `ef8f658f628b4894194350cc41081daf17aaf32e`。
     根目录及示例 Compose 已把 Xboard 镜像固定为
     `ghcr.io/cedar2025/xboard@sha256:493c71b7c991c40eb3e114ccc6cbeda89d42b31e5a6341dd3eb9d7929dd7c13f`，

@@ -32,7 +32,7 @@ Fork
 
 同步上游部署配置的分支，不作为应用源码基线
 
-**feature/provider-bridge**
+**provider-bridge**
 
 当前开发分支（仍起源于部署配置，后续源码分支需另行规划）
 
@@ -66,7 +66,7 @@ cd Xboard
 **第 3 步：创建插件开发分支**
 
 ```
-git switch -c feature/provider-bridge
+git switch -c provider-bridge
 ```
 
 以后 ProviderBridge 的开发都在这个分支进行。
@@ -104,7 +104,7 @@ git add plugins/ProviderBridge
 
 git commit -m "feat: add ProviderBridge plugin"
 
-git push -u origin feature/provider-bridge
+git push -u origin provider-bridge
 ```
 
 ## **四、后续如何同步 Xboard 更新？**
