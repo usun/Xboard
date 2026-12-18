@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     ports:
       - "80:80"
+      - "443:443"
     environment:
       XBOARD_UPSTREAM: http://xboard:7001
     depends_on:
