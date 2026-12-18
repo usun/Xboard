@@ -1,6 +1,6 @@
 {
-    "masterProcessId": 48,
-    "managerProcessId": 50,
+    "masterProcessId": 44,
+    "managerProcessId": 46,
     "state": {
         "appName": "XBoard",
         "host": "127.0.0.1",
@@ -14,7 +14,7 @@
             "enable_coroutine": false,
             "daemonize": false,
             "log_file": "\/www\/storage\/logs\/swoole_http.log",
-            "log_level": 2,
+            "log_level": 5,
             "max_request": "500",
             "package_max_length": 10485760,
             "reactor_num": "2",

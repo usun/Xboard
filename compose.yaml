@@ -25,6 +25,7 @@ services:
       - RESOURCE_PROFILE=balanced      # minimal | balanced | performance | auto
       - ENABLE_HORIZON=true
       - docker=true
+      - ENABLE_REDIS=true
 
 volumes:
   redis-data:

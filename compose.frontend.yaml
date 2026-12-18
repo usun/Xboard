@@ -8,7 +8,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${EZ_THEME_PORT:-8080}:8080"
+      - "80:80"
     environment:
       XBOARD_UPSTREAM: http://xboard:7001
     depends_on:
