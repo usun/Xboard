@@ -57,9 +57,27 @@ class ProviderService
 
         $provider = ExtProvider::query()->where('code', $code)->first();
 
-        if (!$provider || empty($provider->api_key)) {
+        if (!$provider) {
             throw new \RuntimeException($code === self::VOX_CODE
-                ? 'Vox provider 尚未配置。请先运行: php artisan provider-bridge:test-connection --api-key=vxk_xxx'
+                ? 'Vox provider 尚未配置。请在插件配置页填写 Vox API Key 并保存'
+                : $code . ' provider 尚未配置');
+        }
+
+        // 读取 api_key 会触发 encrypted cast 解密。若旧密文无法用当前 APP_KEY 解密
+        // （数据库迁移后 APP_KEY 变更），给出可操作的提示，而不是抛出裸的 DecryptException。
+        try {
+            $apiKey = $provider->api_key;
+        } catch (\Throwable $e) {
+            throw new \RuntimeException(
+                $code === self::VOX_CODE
+                    ? 'Vox API Key 无法用当前 APP_KEY 解密（数据库迁移后 APP_KEY 不一致）。请在插件配置页重新填写 Vox API Key 并保存'
+                    : $code . ' 凭证解密失败: ' . $e->getMessage()
+            );
+        }
+
+        if (empty($apiKey)) {
+            throw new \RuntimeException($code === self::VOX_CODE
+                ? 'Vox provider 尚未配置。请在插件配置页填写 Vox API Key 并保存'
                 : $code . ' provider 尚未配置');
         }
 
@@ -179,6 +197,12 @@ class ProviderService
             self::VOX_WEBHOOK_SECRET_CONFIG => ['webhook_secret', true],
             self::VOX_BASE_URL_CONFIG => ['base_url', false],
         ];
+        $sensitiveColumns = [];
+        foreach ($fields as [$column, $sensitive]) {
+            if ($sensitive) {
+                $sensitiveColumns[$column] = true;
+            }
+        }
 
         $provider = ExtProvider::query()->where('code', self::VOX_CODE)->first();
         $attributes = [];
@@ -196,11 +220,31 @@ class ProviderService
                 continue;
             }
 
-            if ($provider === null || $provider->{$column} !== $value) {
-                $attributes[$column] = $value;
-            }
             if ($sensitive) {
+                // 敏感字段用密文原文比较，避免读取 encrypted cast 时解密旧密文抛异常
+                // （例如数据库迁移后 APP_KEY 变更，旧密文无法解密）。
+                // 配置页出现明文即视为用户主动更新，直接覆盖写入，用当前 APP_KEY 重新加密。
+                $raw = $provider === null ? null : $provider->getRawOriginal($column);
+                if ($raw === null || $raw === '') {
+                    $attributes[$column] = $value;
+                } else {
+                    try {
+                        // 能解密且值相同时无需重写；解密失败（APP_KEY 变更）则强制覆盖。
+                        if ($provider->{$column} !== $value) {
+                            $attributes[$column] = $value;
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('ProviderBridge 旧凭证无法解密，使用配置页明文重新加密', [
+                            'field' => $column,
+                            'error_type' => get_class($e),
+                        ]);
+                        $attributes[$column] = $value;
+                    }
+                }
                 $clear[$configKey] = '';
+            } elseif ($provider === null || $provider->{$column} !== $value) {
+                // 非敏感字段（base_url）保持原比较逻辑
+                $attributes[$column] = $value;
             }
         }
 
@@ -210,14 +254,24 @@ class ProviderService
         }
 
         if ($provider === null) {
-            $provider = ExtProvider::query()->create([
+            $provider = ExtProvider::query()->create(array_merge([
                 'code' => self::VOX_CODE,
                 'name' => 'Vox',
                 'base_url' => $this->voxBaseUrl(),
                 'status' => 'active',
-            ]);
+            ], $attributes));
+        } else {
+            // 不能走 Eloquent save()：其 dirty 比较会解密 original 中的旧密文，
+            // APP_KEY 变更后会在这里再次抛 DecryptException。这里绕过 cast 直接更新，
+            // 敏感字段按 encrypted cast 的相同方式用当前 encrypter 重新加密。
+            $queryAttributes = $attributes;
+            foreach ($sensitiveColumns as $column => $_) {
+                if (array_key_exists($column, $queryAttributes)) {
+                    $queryAttributes[$column] = ExtProvider::currentEncrypter()->encrypt($queryAttributes[$column], false);
+                }
+            }
+            ExtProvider::query()->where('code', self::VOX_CODE)->update($queryAttributes);
         }
-        $provider->forceFill($attributes)->save();
 
         $this->clearSensitiveConfig($clear);
 
